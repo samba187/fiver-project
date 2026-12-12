@@ -14,6 +14,7 @@ import {
   ScanLine,
   Shirt,
   ClipboardCheck,
+  Trophy,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { supabase } from "@/lib/supabase";
@@ -25,6 +26,7 @@ const SIDEBAR_LINKS = [
   { href: "/staff/gestion/caisse", label: "Caisse", icon: Wallet },
   { href: "/staff/gestion/reservations", label: "Réservations", icon: CalendarCheck },
   { href: "/staff/gestion/calendrier", label: "Calendrier", icon: CalendarDays },
+  { href: "/staff/gestion/tournoi-u13", label: "Tournoi U13", icon: Trophy },
 ];
 
 export default function GestionLayout({ children }: { children: React.ReactNode }) {

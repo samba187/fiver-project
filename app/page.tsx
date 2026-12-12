@@ -2,6 +2,7 @@ import { Navigation } from "@/components/navigation";
 import { Hero } from "@/components/hero";
 import { BookingFlow } from "@/components/booking-flow";
 import { Footer } from "@/components/footer";
+import { BanniereTournoi } from "@/components/tournoi/banniere";
 import { Trophy, Users, Clock, Shield } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
@@ -34,6 +35,7 @@ export default function Home() {
     <main>
       <Navigation />
       <Hero />
+      <BanniereTournoi />
 
       {/* Booking Section */}
       <section id="booking" className="bg-neutral-300 dark:bg-neutral-900 py-20">

@@ -24,6 +24,7 @@ import {
   UserRound,
   CalendarDays,
   Shirt,
+  Trophy,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { supabase } from "@/lib/supabase";
@@ -35,6 +36,7 @@ const SIDEBAR_LINKS = [
   { href: "/staff/reservations", label: "Réservations", icon: CalendarCheck },
   { href: "/staff/academy-pro", label: "Academy & Loisirs", icon: ClipboardList },
   { href: "/staff/espace-parents", label: "Espace Parents", icon: UserRound },
+  { href: "/staff/tournoi-u13", label: "Tournoi U13", icon: Trophy },
   { href: "/staff/seances", label: "Séances", icon: CalendarDays },
   { href: "/staff/joueurs", label: "Joueurs", icon: Shirt },
   { href: "/staff/contacts", label: "Messages du site", icon: MessageCircle },
@@ -55,6 +57,8 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   const [userEmail, setUserEmail] = useState("Admin");
   // Espace Parents : paiements à vérifier + messages de parents non lus
   const [aTraiter, setATraiter] = useState(0);
+  // Tournoi U13 : dossiers reçus à vérifier
+  const [tournoi, setTournoi] = useState(0);
 
   useEffect(() => {
     supabase.auth.getUser().then(({ data }) => {
@@ -76,6 +80,9 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
         supabase.from("parent_messages").select("id").eq("sens", "parent").eq("lu", false).limit(200),
       ]);
       if (actif) setATraiter((p.data?.length || 0) + (m.data?.length || 0));
+      // Table absente tant que le SQL du tournoi n'est pas collé : on ignore l'erreur
+      const t = await supabase.from("tournoi_teams").select("id").eq("statut", "recu").limit(200);
+      if (actif) setTournoi(t.error ? 0 : t.data?.length || 0);
     }
     compter();
     const t = setInterval(compter, 30000);
@@ -125,6 +132,9 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
                     {link.href === "/staff/espace-parents" && aTraiter > 0 && (
                       <span className="ml-auto rounded-full bg-red-500 px-1.5 text-[11px] font-bold text-white">{aTraiter}</span>
                     )}
+                    {link.href === "/staff/tournoi-u13" && tournoi > 0 && (
+                      <span className="ml-auto rounded-full bg-red-500 px-1.5 text-[11px] font-bold text-white">{tournoi}</span>
+                    )}
                   </Link>
                 </li>
               );
@@ -157,7 +167,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
           <Image src="/logo.png" alt="FIVER" width={80} height={28} className="h-6 w-auto" />
           <button onClick={() => setSidebarOpen(!sidebarOpen)} className="relative text-white/70" aria-label="Menu">
             {sidebarOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
-            {!sidebarOpen && aTraiter > 0 && <span className="absolute -right-1.5 -top-1.5 h-2.5 w-2.5 rounded-full bg-red-500" />}
+            {!sidebarOpen && aTraiter + tournoi > 0 && <span className="absolute -right-1.5 -top-1.5 h-2.5 w-2.5 rounded-full bg-red-500" />}
           </button>
         </header>
 
@@ -191,6 +201,9 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
                           {link.label}
                           {link.href === "/staff/espace-parents" && aTraiter > 0 && (
                             <span className="ml-auto rounded-full bg-red-500 px-1.5 text-[11px] font-bold text-white">{aTraiter}</span>
+                          )}
+                          {link.href === "/staff/tournoi-u13" && tournoi > 0 && (
+                            <span className="ml-auto rounded-full bg-red-500 px-1.5 text-[11px] font-bold text-white">{tournoi}</span>
                           )}
                         </Link>
                       </li>

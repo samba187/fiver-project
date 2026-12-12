@@ -7,6 +7,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { Trophy, Users, Target, Shield, Calendar, Star, Flame, Medal, ChevronRight, MapPin, ExternalLink } from "lucide-react";
 import { supabase } from "@/lib/supabase";
+import { BanniereTournoi } from "@/components/tournoi/banniere";
 
 const PILLARS = [
   { icon: Trophy, title: "Excellence", description: "Viser le plus haut niveau à travers un programme d'entraînement exigeant et structuré." },
@@ -134,6 +135,8 @@ export default function AcademyPage() {
       </section>
 
       {/* Pillars */}
+      <BanniereTournoi />
+
       <section className="bg-background py-20">
         <div className="mx-auto max-w-7xl px-4 lg:px-8">
           <div className="mb-14 text-center">
