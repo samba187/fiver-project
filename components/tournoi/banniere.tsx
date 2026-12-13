@@ -6,13 +6,30 @@ import { Trophy, ChevronRight } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import type { InfosTournoi } from "@/lib/tournoi";
 
+// Infos du tournoi partagées par la bannière et le menu (une seule requête par page).
+// null tant que ce n'est pas chargé, si le SQL n'est pas installé ou en cas d'erreur.
+let cache: Promise<InfosTournoi | null> | null = null;
+export function useInfosTournoi() {
+  const [infos, setInfos] = useState<InfosTournoi | null>(null);
+  useEffect(() => {
+    let actif = true;
+    if (!cache) {
+      cache = Promise.resolve(supabase.rpc("tournoi_infos"))
+        .then(({ data, error }) => (!error && data ? (data as InfosTournoi) : null))
+        .catch(() => null);
+      // Rechargement possible à la prochaine navigation si ça a échoué.
+      cache.then((r) => { if (!r) cache = null; });
+    }
+    cache.then((r) => { if (actif) setInfos(r); });
+    return () => { actif = false; };
+  }, []);
+  return infos;
+}
+
 // Bannière du Grand Tournoi U13 sur l'accueil et la page Academy. Disparaît après la clôture
 // (ou tant que le SQL du tournoi n'est pas installé).
 export function BanniereTournoi() {
-  const [infos, setInfos] = useState<InfosTournoi | null>(null);
-  useEffect(() => {
-    supabase.rpc("tournoi_infos").then(({ data, error }) => { if (!error && data) setInfos(data as InfosTournoi); });
-  }, []);
+  const infos = useInfosTournoi();
   if (!infos || !infos.ouvert) return null;
   return (
     <section className="bg-fiver-black px-4 py-4">
