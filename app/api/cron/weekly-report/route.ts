@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
+import nodemailer from 'nodemailer';
 import { supabase } from '@/lib/supabase';
-import { transporteurMail, EXPEDITEUR } from '@/lib/mail';
 
 // Helper function to build premium emails
 function buildEmail(title: string, paragraph: string, kpis: {label: string, value: string}[]) {
@@ -61,52 +61,76 @@ function buildEmail(title: string, paragraph: string, kpis: {label: string, valu
 }
 
 export async function GET(request: Request) {
-  // Appelé chaque lundi par Vercel (vercel.json, en-tête « Bearer CRON_SECRET »)
-  // ou à la main : /api/cron/weekly-report?secret=CRON_SECRET
-  const cle = process.env.CRON_SECRET;
+  // Allow manual trigger using a cron_secret parameter, usually set in Vercel
   const authHeader = request.headers.get('authorization');
-  const secret = new URL(request.url).searchParams.get('secret');
-  if (!cle || (authHeader !== `Bearer ${cle}` && secret !== cle)) {
+  const url = new URL(request.url);
+  const secret = url.searchParams.get('secret');
+  
+  if (authHeader !== `Bearer ${process.env.CRON_SECRET}` && secret !== process.env.CRON_SECRET && process.env.NODE_ENV !== 'development') {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
   try {
-    // Totaux de la semaine calculés par la base (fonction rapport_hebdo, supabase-rapport-hebdo.sql) :
-    // le site n'a plus le droit de lire les réservations directement.
-    const { data: r, error } = await supabase.rpc('rapport_hebdo', { p_cle: cle });
-    if (error || !r) {
-      console.error('Rapport hebdo : lecture impossible', error);
-      return NextResponse.json({ success: false, error: 'Lecture des chiffres impossible (SQL du rapport collé ? même CRON_SECRET ?)' }, { status: 500 });
-    }
+    // 1. Get week boundaries
+    const today = new Date();
+    const oneWeekAgo = new Date();
+    oneWeekAgo.setDate(today.getDate() - 7);
+    const dateLimit = oneWeekAgo.toISOString();
 
-    const mru = (n: number) => `${Number(n || 0).toLocaleString('fr-FR')} MRU`;
+    // 2. Fetch Reservations created in last 7 days
+    const { data: resData, error: resErr } = await supabase
+      .from("reservations")
+      .select("*")
+      .gte("created_at", dateLimit)
+      .neq("status", "cancelled")
+      .neq("status", "deleted");
+
+    // 3. Fetch Academy & Loisirs
+    const { data: acadData } = await supabase.from("academy_players").select("*").gte("created_at", dateLimit);
+    const { data: loisirsData } = await supabase.from("loisirs_children").select("*").gte("created_at", dateLimit);
+
+    const safeResData = resData || [];
+    const safeAcadData = acadData || [];
+    const safeLoisirsData = loisirsData || [];
+
+    // Calculate metrics
+    let totalRevenue = 0;
+    let paidRevenue = 0;
+    
+    safeResData.forEach((r) => {
+      totalRevenue += (r.total_price || 0);
+      paidRevenue += (r.amount_paid || 0);
+    });
+
     const kpis = [
-      { label: 'Nouvelles réservations (non annulées)', value: String(r.reservations ?? 0) },
-      { label: "Chiffre d'affaires généré", value: mru(r.chiffre_affaires) },
-      { label: 'Total encaissé', value: mru(r.encaisse) },
-      { label: 'Nouveaux élèves Academy', value: String(r.inscrits_academy ?? 0) },
-      { label: 'Demandes en ligne (Academy + Loisirs)', value: String(r.demandes_en_ligne ?? 0) },
-      ...(r.equipes_tournoi != null ? [{ label: 'Équipes inscrites au tournoi U13', value: String(r.equipes_tournoi) }] : []),
+      { label: "Nouvelles Réservations (Non annulées)", value: safeResData.length.toString() },
+      { label: "Chiffre d'Affaires Généré", value: `${totalRevenue.toLocaleString("fr-FR")} MRU` },
+      { label: "Total encaissé", value: `${paidRevenue.toLocaleString("fr-FR")} MRU` },
+      { label: "Nouveaux Inscrits (Academy + Loisirs)", value: (safeAcadData.length + safeLoisirsData.length).toString() },
     ];
 
-    const transporter = transporteurMail();
-    if (!transporter) return NextResponse.json({ success: false, error: 'Envoi des e-mails non configuré' }, { status: 503 });
+    const transporter = nodemailer.createTransport({
+      service: 'gmail',
+      auth: {
+        user: 'contact.fiveur@gmail.com',
+        pass: 'wmkt tput cpfy dtpd',
+      },
+    });
 
-    const depuis = new Date(r.depuis);
     const html = buildEmail(
       "Rapport d'Activité de la Semaine",
-      `Voici un résumé de l'activité sur la plateforme Fiveur Arena pour les 7 derniers jours (depuis le ${depuis.toLocaleDateString('fr-FR')}).`,
+      `Voici un résumé de l'activité sur la plateforme Fiver Arena pour les 7 derniers jours (depuis le ${oneWeekAgo.toLocaleDateString("fr-FR")}).`,
       kpis
     );
 
     await transporter.sendMail({
-      from: `"Fiveur Arena" <${EXPEDITEUR}>`,
-      to: EXPEDITEUR,
-      subject: '📊 Rapport Hebdomadaire Fiveur Arena',
-      html,
+      from: '"Fiver Arena" <contact.fiveur@gmail.com>',
+      to: 'contact.fiveur@gmail.com', // Sent to Admin
+      subject: '📊 Rapport Hebdomadaire Fiver Arena',
+      html: html,
     });
 
-    return NextResponse.json({ success: true, count: r.reservations ?? 0 });
+    return NextResponse.json({ success: true, count: safeResData.length });
   } catch (error) {
     console.error('Cron error:', error);
     return NextResponse.json({ success: false, error: 'Failed to complete cron job' }, { status: 500 });

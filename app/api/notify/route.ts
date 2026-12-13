@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { transporteurMail } from '@/lib/mail';
+import nodemailer from 'nodemailer';
 
 function buildEmail(title: string, dataObj: Record<string, string>, actionLink: string, actionText: string) {
   const rowsHtml = Object.entries(dataObj).map(([label, value], index, arr) => {
@@ -75,8 +75,13 @@ export async function POST(request: Request) {
     const { type, data, origin } = await request.json();
     const siteUrl = origin || 'http://localhost:3000';
 
-    const transporter = transporteurMail();
-    if (!transporter) return NextResponse.json({ success: false, error: 'Envoi des e-mails non configuré' }, { status: 503 });
+    const transporter = nodemailer.createTransport({
+      service: 'gmail',
+      auth: {
+        user: 'contact.fiveur@gmail.com',
+        pass: 'mzwq aifm wxvl yzqm',
+      },
+    });
 
     let subject = '';
     let html = '';
