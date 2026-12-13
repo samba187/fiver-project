@@ -1,14 +1,14 @@
 "use client";
 
-import { useState } from "react";
-import { Save, Loader2, Download, Trash2, AlertTriangle } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import { Save, Loader2, Download, Trash2, AlertTriangle, UserPlus, ShieldCheck, Eye } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { BUCKET_TOURNOI } from "@/lib/tournoi";
 import { erreurAdmin, exportCsv, telecharger, type Equipe, type Reglages } from "@/lib/tournoi-staff";
 
 // Réglages admin du tournoi + export Excel + suppression des pièces d'identité après le tournoi.
 
-export function ReglagesTournoi({ reglages: r, equipes, onRecharger }: { reglages: Reglages; equipes: Equipe[]; onRecharger: () => Promise<void> }) {
+export function ReglagesTournoi({ reglages: r, equipes, onRecharger, moi }: { reglages: Reglages; equipes: Equipe[]; onRecharger: () => Promise<void>; moi: string }) {
   const clotureLocale = new Date(r.cloture).toISOString().slice(0, 16); // Nouakchott = UTC
   const [f, setF] = useState({
     ouvert: r.ouvert, cloture: clotureLocale, frais: String(r.frais), places: String(r.places),
@@ -23,9 +23,12 @@ export function ReglagesTournoi({ reglages: r, equipes, onRecharger }: { reglage
   const maj = (k: keyof typeof f, v: string | boolean) => setF({ ...f, [k]: v });
 
   async function enregistrer() {
-    setEnvoi(true); setMsg(null);
+    setMsg(null);
+    const nombres = [f.frais, f.places, f.annee_min, f.annee_max, f.joueurs_min, f.joueurs_max, f.taille_max_mo, f.conservation_jours];
+    if (!f.cloture || nombres.some(n => n.trim() === "" || !Number.isInteger(+n))) { setMsg({ ok: false, t: "Remplissez tous les champs (nombres entiers)." }); return; }
+    setEnvoi(true);
     const { error } = await supabase.rpc("tournoi_admin_reglages", { p: {
-      ouvert: f.ouvert, cloture: `${f.cloture}:59+00:00`, frais: +f.frais, places: +f.places,
+      ouvert: f.ouvert, cloture: `${f.cloture.slice(0, 16)}:59+00:00`, frais: +f.frais, places: +f.places,
       annee_min: +f.annee_min, annee_max: +f.annee_max, joueurs_min: +f.joueurs_min, joueurs_max: +f.joueurs_max,
       numero_paiement: f.numero_paiement, titulaire: f.titulaire,
       modes: f.modes.split(",").map(x => x.trim()).filter(Boolean),
@@ -50,7 +53,8 @@ export function ReglagesTournoi({ reglages: r, equipes, onRecharger }: { reglage
       faits += Math.min(100, paths.length - i);
       setPurgeEtat(`${faits} / ${paths.length} fichiers supprimés…`);
     }
-    await supabase.rpc("tournoi_admin_pieces_effacees");
+    const { error: fin } = await supabase.rpc("tournoi_admin_pieces_effacees");
+    if (fin) { setPurgeEtat(`Fichiers supprimés mais dossiers non mis à jour : ${erreurAdmin(fin.message)}. Relancez.`); return; }
     setPurgeEtat(`Terminé : ${paths.length} fichiers supprimés (photos, cartes d'identité, captures).`);
     setPurge("");
     onRecharger();
@@ -93,6 +97,8 @@ export function ReglagesTournoi({ reglages: r, equipes, onRecharger }: { reglage
         </button>
       </div>
 
+      <AccesStaff moi={moi} />
+
       <div className="space-y-2 rounded-xl border border-white/10 bg-white/[0.03] p-4">
         <p className="font-semibold text-white">Export Excel</p>
         <p className="text-xs text-white/50">Toutes les équipes et tous les joueurs (sans les photos) : pour préparer les poules, l&apos;arbitrage, les feuilles de match.</p>
@@ -116,6 +122,69 @@ export function ReglagesTournoi({ reglages: r, equipes, onRecharger }: { reglage
         </div>
         {purgeEtat && <p className="text-sm text-white/70">{purgeEtat}</p>}
       </div>
+    </div>
+  );
+}
+
+// ---------- Qui voit les dossiers ----------
+// Un compte connecté n'a accès au tournoi que s'il est dans cette liste (sécurité : pièces d'identité d'enfants).
+function AccesStaff({ moi }: { moi: string }) {
+  const [liste, setListe] = useState<{ email: string; admin: boolean }[] | null>(null);
+  const [email, setEmail] = useState("");
+  const [nouvelAdmin, setNouvelAdmin] = useState(false);
+  const [msg, setMsg] = useState<{ ok: boolean; t: string } | null>(null);
+  const [envoi, setEnvoi] = useState(false);
+
+  const charger = useCallback(async () => {
+    const { data, error } = await supabase.from("tournoi_acces").select("email, admin").order("admin", { ascending: false }).order("email");
+    if (error) { setMsg({ ok: false, t: erreurAdmin(error.message) }); return; }
+    setListe(data || []);
+  }, []);
+  useEffect(() => { charger(); }, [charger]);
+
+  async function changer(mail: string, admin: boolean, retirer = false) {
+    if (retirer && !confirm(`Retirer l'accès au tournoi pour ${mail} ?`)) return;
+    setEnvoi(true); setMsg(null);
+    const { error } = await supabase.rpc("tournoi_admin_acces", { p_email: mail, p_admin: admin, p_retirer: retirer });
+    setEnvoi(false);
+    if (error) { setMsg({ ok: false, t: erreurAdmin(error.message) }); return; }
+    setMsg({ ok: true, t: retirer ? `${mail} n'a plus accès.` : `${mail} : ${admin ? "admin (peut agir)" : "lecture seule"}.` });
+    if (!retirer && mail === email.trim().toLowerCase()) { setEmail(""); setNouvelAdmin(false); }
+    charger();
+  }
+
+  return (
+    <div className="space-y-3 rounded-xl border border-white/10 bg-white/[0.03] p-4" data-testid="acces-staff">
+      <div>
+        <p className="font-semibold text-white">Accès staff</p>
+        <p className="text-xs text-white/50">Seuls ces comptes voient les dossiers (photos, cartes d&apos;identité). Admin = peut valider, corriger, confirmer ; sinon lecture seule et contrôle à l&apos;entrée. Le compte doit déjà exister (créé dans Supabase ou dans Espace Parents → coachs).</p>
+      </div>
+      {liste === null ? <Loader2 className="h-4 w-4 animate-spin text-white/40" /> : (
+        <ul className="divide-y divide-white/5 rounded-lg border border-white/10">
+          {liste.map(a => (
+            <li key={a.email} className="flex flex-wrap items-center gap-2 px-3 py-2 text-sm" data-testid="acces-ligne">
+              <span className="min-w-0 flex-1 truncate text-white/85">{a.email}{a.email === moi && <span className="ml-1 text-xs text-white/40">(vous)</span>}</span>
+              <span className={a.admin ? "flex items-center gap-1 rounded-full bg-fiver-green/15 px-2 py-0.5 text-[11px] font-bold text-fiver-green" : "flex items-center gap-1 rounded-full bg-white/10 px-2 py-0.5 text-[11px] text-white/60"}>
+                {a.admin ? <><ShieldCheck className="h-3 w-3" /> Admin</> : <><Eye className="h-3 w-3" /> Lecture</>}
+              </span>
+              {a.email !== moi && (
+                <>
+                  <button disabled={envoi} onClick={() => changer(a.email, !a.admin)} className="rounded-lg bg-white/10 px-2 py-1 text-xs text-white/80 disabled:opacity-40">{a.admin ? "Passer en lecture" : "Passer admin"}</button>
+                  <button disabled={envoi} onClick={() => changer(a.email, a.admin, true)} className="rounded-lg bg-red-500/15 px-2 py-1 text-xs text-red-300 disabled:opacity-40">Retirer</button>
+                </>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+        <input value={email} onChange={ev => setEmail(ev.target.value)} placeholder="email du compte staff" type="email" className="flex-1 rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-sm text-white placeholder:text-white/30 focus:border-fiver-green focus:outline-none" data-testid="acces-email" />
+        <label className="flex items-center gap-1.5 text-xs text-white/70"><input type="checkbox" checked={nouvelAdmin} onChange={ev => setNouvelAdmin(ev.target.checked)} className="h-4 w-4 accent-[var(--fiver-green)]" /> admin</label>
+        <button disabled={envoi || !email.trim()} onClick={() => changer(email.trim().toLowerCase(), nouvelAdmin)} className="flex items-center justify-center gap-1.5 rounded-lg bg-fiver-green px-3 py-2 text-sm font-bold text-fiver-black disabled:opacity-40" data-testid="acces-ajouter">
+          <UserPlus className="h-4 w-4" /> Ajouter
+        </button>
+      </div>
+      {msg && <p className={msg.ok ? "text-sm text-fiver-green" : "text-sm text-red-300"} data-testid="acces-msg">{msg.t}</p>}
     </div>
   );
 }

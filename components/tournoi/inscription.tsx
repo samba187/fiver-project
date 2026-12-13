@@ -232,7 +232,7 @@ function Accueil({ infos, langue, aBrouillon, dossiers, onInscrire, onSuivi }: {
           <p className="mb-2 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-white/45"><FolderOpen className="h-3.5 w-3.5" /> {t.mesDossiers}</p>
           <div className="grid gap-1.5">
             {dossiers.map(d => (
-              <button key={d.ref} onClick={() => onSuivi(d.token)} className="flex items-center justify-between rounded-lg bg-white/5 px-3 py-2.5 text-start text-sm">
+              <button key={d.token} onClick={() => onSuivi(d.token)} className="flex items-center justify-between rounded-lg bg-white/5 px-3 py-2.5 text-start text-sm">
                 <span className="font-semibold text-white">{d.nom}</span>
                 <span className="text-xs text-white/40" dir="ltr">{d.ref}</span>
               </button>
@@ -325,7 +325,7 @@ function Formulaire({ b, setB, infos, langue, onEnvoye, onHaut, onQuitter }: {
     for (let e = 0; e < 3; e++) { const m = verifierEtape(e); if (m) { setErreur(m); maj({ etape: e }); return; } }
     setErreur(""); setEnvoi(true);
     const p = {
-      nom: b.nom.trim(), langue, logo: b.logo?.path ?? null,
+      cle_envoi: b.id, nom: b.nom.trim(), langue, logo: b.logo?.path ?? null,
       responsable: { nom: b.resp.nom.trim(), prenom: b.resp.prenom.trim(), telephone: b.resp.telephone, photo: b.resp.photo?.path ?? null },
       adjoint: b.avecAdjoint ? { nom: b.adj.nom.trim(), prenom: b.adj.prenom.trim(), photo: b.adj.photo?.path ?? null } : null,
       joueurs: b.joueurs.map(joueurPourServeur),

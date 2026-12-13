@@ -86,6 +86,9 @@ export const ERREURS_ADMIN: Record<string, string> = {
   MEMBRE_INTROUVABLE: "Membre introuvable (rechargez la page).",
   DATE: "Date invalide.",
   CHAMP: "Champ vide ou trop long.",
+  EMAIL_INVALIDE: "Email invalide.",
+  EMAIL_PARENT: "C'est un compte Navette de parent : il ne peut pas avoir accès aux dossiers.",
+  ACCES_SOI: "Vous ne pouvez pas modifier votre propre accès.",
 };
 
 export function erreurAdmin(msg: string | undefined): string {

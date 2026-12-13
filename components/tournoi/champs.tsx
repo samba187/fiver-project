@@ -93,7 +93,11 @@ export function ChampPhoto({ label, piece, onChange, doc = false, brouillonId, m
       <Etiquette obligatoire={obligatoire && !facultatif} facultatif={facultatif ? t.facultatif : undefined}>{label}</Etiquette>
       <input ref={camera} type="file" accept="image/*" capture="environment" className="hidden" onChange={choisir} data-role="camera" />
       <input ref={galerie} type="file" accept={doc ? "image/*,application/pdf" : "image/*"} className="hidden" onChange={choisir} data-role="galerie" />
-      {piece ? (
+      {envoi ? (
+        <div className="flex items-center justify-center gap-2 rounded-lg border border-white/10 bg-white/5 py-3 text-sm text-white/60" data-testid="envoi-photo">
+          <Loader2 className="h-4 w-4 animate-spin" /> {t.envoiEnCours}
+        </div>
+      ) : piece ? (
         <div className="flex items-center gap-3 rounded-lg border border-fiver-green/30 bg-fiver-green/5 p-2">
           {piece.apercu ? (
             // eslint-disable-next-line @next/next/no-img-element
@@ -104,10 +108,6 @@ export function ChampPhoto({ label, piece, onChange, doc = false, brouillonId, m
           <p className="flex flex-1 items-center gap-1 text-sm text-fiver-green"><Check className="h-4 w-4" /> {piece.pdf ? t.pdf : t.photoRecue}</p>
           <button type="button" onClick={() => galerie.current?.click()} className="rounded-lg bg-white/10 px-2.5 py-1.5 text-xs font-semibold text-white/80">{t.changer}</button>
           <button type="button" aria-label={t.supprimer} onClick={() => onChange(null)} className="rounded-full p-1.5 text-white/50 hover:bg-white/10"><X className="h-4 w-4" /></button>
-        </div>
-      ) : envoi ? (
-        <div className="flex items-center justify-center gap-2 rounded-lg border border-white/10 bg-white/5 py-3 text-sm text-white/60">
-          <Loader2 className="h-4 w-4 animate-spin" /> {t.envoiEnCours}
         </div>
       ) : (
         <div className="grid grid-cols-2 gap-2">

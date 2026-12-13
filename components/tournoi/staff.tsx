@@ -22,7 +22,34 @@ import { ReglagesTournoi } from "./reglages";
 type Onglet = "dossiers" | "licences" | "entree" | "reglages";
 type Filtre = "tous" | "a_traiter" | "paiement" | "a_corriger" | "confirme" | "attente" | "refuse";
 
-export function TournoiStaff({ admin }: { admin: boolean }) {
+// Les droits viennent de la base (liste « Accès staff » du tournoi), pas de l'email :
+// n'importe qui peut se créer un compte (ex. page Navette), il ne doit rien voir.
+export function TournoiStaff({ lectureSeule = false }: { lectureSeule?: boolean }) {
+  const [acces, setAcces] = useState<{ staff: boolean; admin: boolean; email: string } | "sql" | null>(null);
+  useEffect(() => {
+    supabase.rpc("tournoi_mon_acces").then(({ data, error }) => {
+      if (error) setAcces(/tournoi_mon_acces|function|schema cache/i.test(error.message) ? "sql" : { staff: false, admin: false, email: "" });
+      else setAcces(data as { staff: boolean; admin: boolean; email: string });
+    });
+  }, []);
+  if (acces === null) return <div className="flex justify-center p-16"><Loader2 className="h-6 w-6 animate-spin text-white/40" /></div>;
+  if (acces === "sql") return (
+    <div className="mx-auto max-w-2xl p-4 lg:p-8">
+      <p className="rounded-lg border border-red-500/30 bg-red-500/10 p-4 text-sm text-red-200">Le tournoi n&apos;est pas encore installé (ou pas à jour) : collez le SQL supabase-migration-tournoi-u13.sql dans Supabase.</p>
+    </div>
+  );
+  if (!acces.staff) return (
+    <div className="mx-auto max-w-2xl p-4 lg:p-8" data-testid="sans-acces">
+      <h1 className="mb-3 flex items-center gap-2 font-heading text-2xl font-bold uppercase text-white"><Trophy className="h-6 w-6 text-fiver-green" /> Tournoi U13</h1>
+      <p className="rounded-lg border border-amber-400/30 bg-amber-400/10 p-4 text-sm text-amber-100">
+        Votre compte{acces.email ? ` (${acces.email})` : ""} n&apos;a pas accès aux dossiers du tournoi. Demandez à l&apos;admin de vous ajouter dans Tournoi U13 → Réglages → Accès staff.
+      </p>
+    </div>
+  );
+  return <EspaceTournoi admin={acces.admin && !lectureSeule} moi={acces.email} />;
+}
+
+function EspaceTournoi({ admin, moi }: { admin: boolean; moi: string }) {
   const [onglet, setOnglet] = useState<Onglet>("dossiers");
   const [equipes, setEquipes] = useState<Equipe[]>([]);
   const [reglages, setReglages] = useState<Reglages | null>(null);
@@ -105,7 +132,7 @@ export function TournoiStaff({ admin }: { admin: boolean }) {
           {onglet === "dossiers" && <ListeDossiers equipes={equipes} onOuvrir={setOuverte} chargement={chargement} />}
           {onglet === "licences" && <Licences equipes={equipes} reglages={reglages} admin={admin} onRecharger={charger} />}
           {onglet === "entree" && <ControleEntree equipes={equipes} onRecharger={charger} />}
-          {onglet === "reglages" && admin && reglages && <ReglagesTournoi reglages={reglages} equipes={equipes} onRecharger={charger} />}
+          {onglet === "reglages" && admin && reglages && <ReglagesTournoi reglages={reglages} equipes={equipes} onRecharger={charger} moi={moi} />}
         </>
       )}
 
@@ -203,6 +230,31 @@ const MESSAGES_TYPES = ["Photo floue", "Photo illisible", "Ne correspond pas à 
 
 interface CorrectionBrouillon { membre_id: string | null; champ: ChampCorrection; message: string }
 
+// Messages WhatsApp au coach, dans la langue qu'il a choisie à l'inscription
+type TypeMessage = "corrections" | "confirme" | "refuse" | "paiement" | "attente" | "contact";
+function messageCoach(e: Equipe, type: TypeMessage, x: { lien: string; date?: string; texte?: string; motif?: string }): string {
+  const ar = e.langue === "ar";
+  const eq = `${e.nom} (${e.ref})`;
+  if (ar) {
+    switch (type) {
+      case "corrections": return `السلام عليكم، معكم أكاديمية فيفور (دوري تحت 13 سنة). بخصوص فريق ${eq}، يرجى تصحيح ما يلي:\n${x.texte}\n\nصحّحوا مباشرة هنا: ${x.lien}`;
+      case "confirme": return `السلام عليكم، معكم أكاديمية فيفور. خبر سار: تم تأكيد مشاركة فريق ${eq} في الدوري الكبير لأقل من 13 سنة يوم ${x.date} في فيفور أرينا. ملفكم: ${x.lien}`;
+      case "refuse": return `السلام عليكم، معكم أكاديمية فيفور. تم رفض ملف فريق ${eq} في دوري أقل من 13 سنة. السبب: ${x.motif}`;
+      case "paiement": return `السلام عليكم، معكم أكاديمية فيفور. بخصوص فريق ${eq}، لم يتم تأكيد الدفع: ${x.motif}. يرجى إرسال لقطة شاشة جديدة هنا: ${x.lien}`;
+      case "attente": return `السلام عليكم، معكم أكاديمية فيفور. فريق ${eq} في قائمة الانتظار لدوري أقل من 13 سنة: سنتصل بكم إذا تحرّر مكان. ملفكم: ${x.lien}`;
+      default: return `السلام عليكم، معكم أكاديمية فيفور (دوري أقل من 13 سنة)، بخصوص فريق ${eq}. `;
+    }
+  }
+  switch (type) {
+    case "corrections": return `Bonjour, ici la Fiveur Academy (Tournoi U13). Pour l'équipe ${eq}, merci de corriger :\n${x.texte}\n\nCorrigez directement ici : ${x.lien}`;
+    case "confirme": return `Bonjour, ici la Fiveur Academy. Bonne nouvelle : l'équipe ${eq} est CONFIRMÉE pour le Grand Tournoi U13 du ${x.date} à la Fiveur Arena. Votre dossier : ${x.lien}`;
+    case "refuse": return `Bonjour, ici la Fiveur Academy. Le dossier de l'équipe ${eq} pour le Tournoi U13 a été refusé. Motif : ${x.motif}`;
+    case "paiement": return `Bonjour, ici la Fiveur Academy. Pour l'équipe ${eq}, le paiement n'est pas validé : ${x.motif}. Merci de renvoyer une capture ici : ${x.lien}`;
+    case "attente": return `Bonjour, ici la Fiveur Academy. L'équipe ${eq} est sur liste d'attente pour le Tournoi U13 : nous vous appelons si une place se libère. Votre dossier : ${x.lien}`;
+    default: return `Bonjour, ici la Fiveur Academy (Tournoi U13), au sujet de l'équipe ${eq}. `;
+  }
+}
+
 function FicheEquipe({ equipe: e, equipes, reglages, admin, onFermer, onRecharger }: {
   equipe: Equipe; equipes: Equipe[]; reglages: Reglages | null; admin: boolean; onFermer: () => void; onRecharger: () => Promise<void>;
 }) {
@@ -219,6 +271,8 @@ function FicheEquipe({ equipe: e, equipes, reglages, admin, onFermer, onRecharge
   const doublons = useMemo(() => doublonsEntreEquipes(equipes), [equipes]);
   const lienCoach = typeof window !== "undefined" ? `${window.location.origin}/tournoi-u13?t=${e.token}` : "";
   const responsable = e.tournoi_members.find(m => m.role === "responsable");
+  const dateTournoi = reglages ? new Date(reglages.date_tournoi).toLocaleDateString(e.langue === "ar" ? "ar-MR-u-nu-latn" : "fr-FR", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" }) : "";
+  const wa = (type: TypeMessage, x: { texte?: string; motif?: string } = {}) => lienWhatsApp(e.telephone, messageCoach(e, type, { lien: lienCoach, date: dateTournoi, ...x }));
 
   const pathsKey = [e.logo, e.paiement_capture, ...e.tournoi_members.flatMap(m => [m.photo, m.cni_recto, m.cni_verso])].join("|");
   useEffect(() => {
@@ -277,7 +331,7 @@ function FicheEquipe({ equipe: e, equipes, reglages, admin, onFermer, onRecharge
   async function envoyerCorrections() {
     const texte = texteCorrections(panier);
     const ok = await agir("corrections", { corrections: panier }, "Corrections envoyées au coach.",
-      lienWhatsApp(e.telephone, `Bonjour, ici la Fiveur Academy (Tournoi U13). Pour l'équipe ${e.nom} (${e.ref}), merci de corriger :\n${texte}\n\nCorrigez directement ici : ${lienCoach}`));
+      wa("corrections", { texte }));
     if (ok) setPanier([]);
   }
 
@@ -386,13 +440,13 @@ function FicheEquipe({ equipe: e, equipes, reglages, admin, onFermer, onRecharge
               <div className="flex flex-wrap gap-2">
                 {(e.statut === "recu" || e.statut === "attente") && (
                   <button disabled={!!action || raisonsBlocage.length > 0} data-testid="confirmer"
-                    onClick={() => agir("confirmer", {}, `${e.nom} est confirmée !`, lienWhatsApp(e.telephone, `Bonjour, ici la Fiveur Academy. Bonne nouvelle : l'équipe ${e.nom} (${e.ref}) est CONFIRMÉE pour le Grand Tournoi U13 du samedi 26 décembre à la Fiveur Arena. Votre dossier : ${lienCoach}`))}
+                    onClick={() => agir("confirmer", {}, `${e.nom} est confirmée !`, wa("confirme"))}
                     className="flex items-center gap-1.5 rounded-lg bg-fiver-green px-3 py-2 text-sm font-bold text-fiver-black disabled:bg-white/10 disabled:text-white/35">
                     {action === "confirmer" ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />} Confirmer l&apos;inscription
                   </button>
                 )}
                 {e.statut !== "refuse" && e.statut !== "attente" && e.statut !== "confirme" && (
-                  <button disabled={!!action} onClick={() => agir("attente", {}, "Équipe mise en liste d'attente.")} className="flex items-center gap-1.5 rounded-lg bg-violet-500/15 px-3 py-2 text-sm font-semibold text-violet-200"><Hourglass className="h-4 w-4" /> Liste d&apos;attente</button>
+                  <button disabled={!!action} onClick={() => agir("attente", {}, "Équipe mise en liste d'attente.", wa("attente"))} className="flex items-center gap-1.5 rounded-lg bg-violet-500/15 px-3 py-2 text-sm font-semibold text-violet-200"><Hourglass className="h-4 w-4" /> Liste d&apos;attente</button>
                 )}
                 {(e.statut === "confirme" || e.statut === "attente" || e.statut === "refuse" || e.statut === "a_corriger") && (
                   <button disabled={!!action} onClick={() => { if (window.confirm(e.statut === "confirme" ? "Annuler la confirmation et remettre le dossier en vérification ? (libère une place)" : "Remettre le dossier en vérification ?")) agir("remettre", {}, "Dossier remis en vérification."); }}
@@ -401,7 +455,7 @@ function FicheEquipe({ equipe: e, equipes, reglages, admin, onFermer, onRecharge
                 {e.statut !== "refuse" && (
                   <button disabled={!!action} data-testid="refuser" onClick={() => {
                     const motif = window.prompt("Motif du refus (visible par le coach) :");
-                    if (motif && motif.trim()) agir("refuser", { motif: motif.trim() }, "Dossier refusé.", lienWhatsApp(e.telephone, `Bonjour, ici la Fiveur Academy. Le dossier de l'équipe ${e.nom} (${e.ref}) pour le Tournoi U13 a été refusé. Motif : ${motif.trim()}`));
+                    if (motif && motif.trim()) agir("refuser", { motif: motif.trim() }, "Dossier refusé.", wa("refuse", { motif: motif.trim() }));
                   }} className="flex items-center gap-1.5 rounded-lg bg-red-500/10 px-3 py-2 text-sm font-semibold text-red-300"><XCircle className="h-4 w-4" /> Refuser</button>
                 )}
               </div>
@@ -453,7 +507,7 @@ function FicheEquipe({ equipe: e, equipes, reglages, admin, onFermer, onRecharge
                     {e.paiement_capture && (
                       <button disabled={!!action} data-testid="paiement-pas-ok" onClick={() => {
                         const motif = window.prompt("Pourquoi le paiement n'est pas OK ? (visible par le coach)", "Paiement non reçu");
-                        if (motif !== null) agir("paiement_refuse", { motif }, "Paiement refusé : le coach doit renvoyer une capture.", lienWhatsApp(e.telephone, `Bonjour, ici la Fiveur Academy. Pour l'équipe ${e.nom} (${e.ref}), le paiement n'est pas validé : ${motif || "paiement non reçu"}. Merci de renvoyer une capture ici : ${lienCoach}`));
+                        if (motif !== null) agir("paiement_refuse", { motif }, "Paiement refusé : le coach doit renvoyer une capture.", wa("paiement", { motif: motif || (e.langue === "ar" ? "لم يصل المبلغ" : "paiement non reçu") }));
                       }} className="flex items-center gap-1.5 rounded-lg bg-red-500/10 px-3 py-2 text-sm font-semibold text-red-300"><X className="h-4 w-4" /> Pas OK</button>
                     )}
                   </div>
@@ -467,12 +521,12 @@ function FicheEquipe({ equipe: e, equipes, reglages, admin, onFermer, onRecharge
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-white/60">Coach : <b className="text-white">{responsable ? `${responsable.prenom} ${responsable.nom}` : "?"}</b> · {telLisible(e.telephone)}</span>
               <a href={`tel:+222${e.telephone}`} className="flex items-center gap-1 rounded-lg bg-white/5 px-2.5 py-1.5 text-xs text-white/80"><Phone className="h-3.5 w-3.5" /> Appeler</a>
-              <a href={lienWhatsApp(e.telephone, `Bonjour, ici la Fiveur Academy (Tournoi U13), au sujet de l'équipe ${e.nom} (${e.ref}). `)} target="_blank" rel="noreferrer" className="flex items-center gap-1 rounded-lg bg-[#25D366]/20 px-2.5 py-1.5 text-xs font-semibold text-[#25D366]"><MessageCircle className="h-3.5 w-3.5" /> WhatsApp</a>
+              <a href={wa("contact")} target="_blank" rel="noreferrer" className="flex items-center gap-1 rounded-lg bg-[#25D366]/20 px-2.5 py-1.5 text-xs font-semibold text-[#25D366]"><MessageCircle className="h-3.5 w-3.5" /> WhatsApp</a>
             </div>
             <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-white/50">
               <span>Code de suivi du coach : <b className="font-mono text-white/80" data-testid="code-coach">{e.code}</b></span>
               <button onClick={() => navigator.clipboard?.writeText(lienCoach)} className="flex items-center gap-1 rounded bg-white/5 px-2 py-1"><Copy className="h-3 w-3" /> Lien du coach</button>
-              {e.essais >= 10 && <span className="text-red-300">(bloqué après 10 mauvais codes : donnez-lui le lien)</span>}
+              {e.essais >= 10 && <span className="text-red-300">(10 mauvais codes : bloqué 30 min — envoyez-lui plutôt le lien)</span>}
               <span>· Langue : {e.langue === "ar" ? "arabe" : "français"}</span>
             </div>
           </div>

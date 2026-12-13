@@ -52,6 +52,7 @@ CREATE TABLE IF NOT EXISTS tournoi_teams (
   journal JSONB NOT NULL DEFAULT '[]',
   version INT NOT NULL DEFAULT 1,          -- deux admins en même temps : un seul gagne
   essais INT NOT NULL DEFAULT 0,           -- mauvais codes de suivi
+  essai_at TIMESTAMPTZ,                    -- dernier mauvais code (blocage 30 min après 10 erreurs)
   notifie BOOLEAN NOT NULL DEFAULT false,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -80,31 +81,73 @@ CREATE TABLE IF NOT EXISTS tournoi_members (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS tournoi_members_team ON tournoi_members (team_id);
+ALTER TABLE tournoi_teams ADD COLUMN IF NOT EXISTS essai_at TIMESTAMPTZ;
+-- Identifiant du brouillon du téléphone : si le réseau coupe après l'envoi, renvoyer le même dossier
+-- redonne le code au lieu de « équipe déjà inscrite ».
+ALTER TABLE tournoi_teams ADD COLUMN IF NOT EXISTS cle_envoi TEXT;
+CREATE UNIQUE INDEX IF NOT EXISTS tournoi_teams_cle_envoi ON tournoi_teams (cle_envoi) WHERE cle_envoi IS NOT NULL;
 
 -- ---------- Notifications sur le téléphone de l'admin ----------
 CREATE TABLE IF NOT EXISTS tournoi_push (
   id SERIAL PRIMARY KEY,
-  email TEXT DEFAULT (auth.jwt() ->> 'email'),
+  email TEXT DEFAULT lower(auth.jwt() ->> 'email'),
   endpoint TEXT UNIQUE NOT NULL,
   abonnement JSONB NOT NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
+-- ---------- Qui a accès au tournoi côté staff ----------
+-- Être connecté ne suffit PAS : n'importe qui peut se créer un compte (ex. page Navette).
+-- Seuls les emails de cette liste voient les dossiers ; admin = peut agir. Géré dans Staff > Tournoi U13 > Réglages.
+CREATE TABLE IF NOT EXISTS tournoi_acces (
+  email TEXT PRIMARY KEY CHECK (email = lower(email)),
+  admin BOOLEAN NOT NULL DEFAULT false,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+ALTER TABLE tournoi_acces ENABLE ROW LEVEL SECURITY;
+-- Première installation seulement : les comptes staff déjà existants (tous sauf les comptes Navette des parents).
+-- Un email contenant « admin » devient admin, comme pour la connexion staff.
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM tournoi_acces) THEN
+    INSERT INTO tournoi_acces (email, admin)
+    SELECT DISTINCT lower(email), lower(email) LIKE '%admin%' FROM auth.users
+     WHERE email IS NOT NULL AND lower(email) NOT LIKE '%@transport.fiveur.com'
+    ON CONFLICT (email) DO NOTHING;
+  END IF;
+END $$;
+
+CREATE OR REPLACE FUNCTION _tournoi_staff() RETURNS BOOLEAN
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
+  SELECT auth.uid() IS NOT NULL
+     AND EXISTS (SELECT 1 FROM tournoi_acces WHERE email = lower(coalesce(auth.jwt() ->> 'email', '')))
+$$;
+
+CREATE OR REPLACE FUNCTION _tournoi_admin() RETURNS BOOLEAN
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
+  SELECT auth.uid() IS NOT NULL
+     AND EXISTS (SELECT 1 FROM tournoi_acces WHERE email = lower(coalesce(auth.jwt() ->> 'email', '')) AND admin)
+$$;
+
 -- ---------- Sécurité ----------
 -- Personne n'écrit directement : tout passe par les fonctions ci-dessous.
--- Le staff connecté lit (lecture seule) ; le public ne voit rien.
+-- Le staff de la liste lit (lecture seule) ; le public et les autres comptes ne voient rien.
 ALTER TABLE tournoi_settings ENABLE ROW LEVEL SECURITY;
 ALTER TABLE tournoi_teams ENABLE ROW LEVEL SECURITY;
 ALTER TABLE tournoi_members ENABLE ROW LEVEL SECURITY;
 ALTER TABLE tournoi_push ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS "staff_lecture" ON tournoi_settings;
-CREATE POLICY "staff_lecture" ON tournoi_settings FOR SELECT TO authenticated USING (true);
+CREATE POLICY "staff_lecture" ON tournoi_settings FOR SELECT TO authenticated USING (_tournoi_staff());
 DROP POLICY IF EXISTS "staff_lecture" ON tournoi_teams;
-CREATE POLICY "staff_lecture" ON tournoi_teams FOR SELECT TO authenticated USING (true);
+CREATE POLICY "staff_lecture" ON tournoi_teams FOR SELECT TO authenticated USING (_tournoi_staff());
 DROP POLICY IF EXISTS "staff_lecture" ON tournoi_members;
-CREATE POLICY "staff_lecture" ON tournoi_members FOR SELECT TO authenticated USING (true);
+CREATE POLICY "staff_lecture" ON tournoi_members FOR SELECT TO authenticated USING (_tournoi_staff());
+DROP POLICY IF EXISTS "admin_lecture" ON tournoi_acces;
+CREATE POLICY "admin_lecture" ON tournoi_acces FOR SELECT TO authenticated USING (_tournoi_admin());
+-- Chacun ne gère que ses propres abonnements aux notifications
 DROP POLICY IF EXISTS "staff_push" ON tournoi_push;
-CREATE POLICY "staff_push" ON tournoi_push FOR ALL TO authenticated USING (true) WITH CHECK (true);
+CREATE POLICY "staff_push" ON tournoi_push FOR ALL TO authenticated
+  USING (_tournoi_staff() AND email = lower(auth.jwt() ->> 'email'))
+  WITH CHECK (_tournoi_staff() AND email = lower(auth.jwt() ->> 'email'));
 
 -- ---------- Stockage PRIVÉ des photos et cartes d'identité ----------
 -- Le coach peut envoyer un fichier mais ne peut rien lire. Le staff lit via des liens temporaires.
@@ -118,21 +161,14 @@ CREATE POLICY "tournoi_depot" ON storage.objects FOR INSERT TO anon, authenticat
   WITH CHECK (bucket_id = 'tournoi_pieces' AND name ~ '^u/[0-9a-f-]{36}/[0-9a-f-]{36}\.(jpg|png|webp|heic|pdf)$');
 DROP POLICY IF EXISTS "tournoi_lecture_staff" ON storage.objects;
 CREATE POLICY "tournoi_lecture_staff" ON storage.objects FOR SELECT TO authenticated
-  USING (bucket_id = 'tournoi_pieces');
+  USING (bucket_id = 'tournoi_pieces' AND _tournoi_staff());
 DROP POLICY IF EXISTS "tournoi_suppression_admin" ON storage.objects;
 CREATE POLICY "tournoi_suppression_admin" ON storage.objects FOR DELETE TO authenticated
-  USING (bucket_id = 'tournoi_pieces' AND coalesce(auth.jwt() ->> 'email', '') ILIKE '%admin%');
+  USING (bucket_id = 'tournoi_pieces' AND _tournoi_admin());
 
 -- ============================================================
 -- Fonctions internes
 -- ============================================================
-
--- Admin = email contenant « admin » (même règle que la connexion staff)
-CREATE OR REPLACE FUNCTION _tournoi_admin() RETURNS BOOLEAN
-LANGUAGE sql STABLE AS $$ SELECT coalesce(auth.jwt() ->> 'email', '') ILIKE '%admin%' $$;
-
-CREATE OR REPLACE FUNCTION _tournoi_staff() RETURNS BOOLEAN
-LANGUAGE sql STABLE AS $$ SELECT auth.uid() IS NOT NULL $$;
 
 -- Nom comparable : minuscules, sans accents, sans espaces / tirets / ponctuation,
 -- lettres arabes unifiées (أ إ آ -> ا, ة -> ه, ى -> ي, sans voyelles courtes ni tatweel)
@@ -278,7 +314,18 @@ DECLARE
   v_moyen TEXT := p #>> '{paiement,moyen}';
   v_id UUID; v_ref TEXT; v_code TEXT; v_token TEXT;
   v_statut TEXT := 'recu';
+  v_cle_envoi TEXT := p ->> 'cle_envoi';
+  t tournoi_teams;
 BEGIN
+  -- Même brouillon déjà reçu (réponse perdue sur un réseau qui coupe) : on redonne le dossier
+  IF v_cle_envoi !~ '^[0-9a-f-]{36}$' THEN v_cle_envoi := NULL; END IF;
+  IF v_cle_envoi IS NOT NULL THEN
+    SELECT * INTO t FROM tournoi_teams WHERE cle_envoi = v_cle_envoi;
+    IF FOUND THEN
+      RETURN jsonb_build_object('ref', t.ref, 'code', t.code, 'token', t.token, 'statut', t.statut, 'deja', true);
+    END IF;
+  END IF;
+
   SELECT * INTO s FROM tournoi_settings WHERE id = 1;
   IF NOT s.ouvert OR now() > s.cloture THEN RAISE EXCEPTION 'CLOTURE'; END IF;
 
@@ -330,10 +377,10 @@ BEGIN
   v_code := lpad((floor(random() * 1000000))::int::text, 6, '0');
   v_token := replace(gen_random_uuid()::text, '-', '') || replace(gen_random_uuid()::text, '-', '');
   BEGIN
-    INSERT INTO tournoi_teams (nom, nom_norm, logo, telephone, code, token, langue, statut, paiement_moyen, paiement_capture, journal)
+    INSERT INTO tournoi_teams (nom, nom_norm, logo, telephone, code, token, langue, statut, paiement_moyen, paiement_capture, journal, cle_envoi)
     VALUES (v_nom, _tournoi_norm(v_nom), nullif(p ->> 'logo', ''), v_tel, v_code, v_token,
             CASE WHEN p ->> 'langue' = 'ar' THEN 'ar' ELSE 'fr' END, v_statut,
-            v_moyen, p #>> '{paiement,capture}', _tournoi_journal('depot', jsonb_build_object('joueurs', n)))
+            v_moyen, p #>> '{paiement,capture}', _tournoi_journal('depot', jsonb_build_object('joueurs', n)), v_cle_envoi)
     RETURNING id, ref INTO v_id, v_ref;
   EXCEPTION WHEN unique_violation THEN
     RAISE EXCEPTION 'EQUIPE_EXISTE';
@@ -355,7 +402,8 @@ BEGIN
   RETURN jsonb_build_object('ref', v_ref, 'code', v_code, 'token', v_token, 'statut', v_statut);
 END $$;
 
--- Retrouver son dossier : nom de l'équipe + téléphone + code. 10 mauvais codes = bloqué (le staff redonne le code).
+-- Retrouver son dossier : nom de l'équipe + téléphone + code. 10 mauvais codes = bloqué 30 minutes
+-- (le lien personnel, lui, marche toujours : le staff peut le renvoyer).
 CREATE OR REPLACE FUNCTION tournoi_connexion(p_nom TEXT, p_tel TEXT, p_code TEXT) RETURNS JSONB
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
 DECLARE t tournoi_teams;
@@ -364,9 +412,9 @@ BEGIN
    WHERE nom_norm = _tournoi_norm(p_nom) AND telephone = _tournoi_tel(p_tel)
    ORDER BY (statut <> 'refuse') DESC, created_at DESC LIMIT 1 FOR UPDATE;
   IF NOT FOUND THEN RETURN jsonb_build_object('ok', false, 'erreur', 'INTROUVABLE'); END IF;
-  IF t.essais >= 10 THEN RETURN jsonb_build_object('ok', false, 'erreur', 'BLOQUE'); END IF;
+  IF t.essais >= 10 AND t.essai_at > now() - interval '30 minutes' THEN RETURN jsonb_build_object('ok', false, 'erreur', 'BLOQUE'); END IF;
   IF coalesce(btrim(p_code), '') <> t.code THEN
-    UPDATE tournoi_teams SET essais = essais + 1 WHERE id = t.id;
+    UPDATE tournoi_teams SET essais = CASE WHEN essais >= 10 THEN 1 ELSE essais + 1 END, essai_at = now() WHERE id = t.id;
     RETURN jsonb_build_object('ok', false, 'erreur', 'CODE');
   END IF;
   UPDATE tournoi_teams SET essais = 0 WHERE id = t.id;
@@ -404,7 +452,8 @@ BEGIN
   IF NOT FOUND THEN RAISE EXCEPTION 'INTROUVABLE'; END IF;
   v_dossier := coalesce(jsonb_array_length(p -> 'membres'), 0) > 0 OR coalesce(jsonb_array_length(p -> 'nouveaux'), 0) > 0
                OR p ? 'logo' OR p ? 'nom_equipe';
-  IF NOT v_dossier AND NOT v_paie THEN RAISE EXCEPTION 'RIEN'; END IF;
+  -- Rien à envoyer : accepté seulement pour répondre à des remarques « autre » (ex. « appelez-nous »)
+  IF NOT v_dossier AND NOT v_paie AND t.statut <> 'a_corriger' THEN RAISE EXCEPTION 'RIEN'; END IF;
 
   -- Dossier modifiable : pas confirmé ni refusé ; après la clôture, seulement si l'admin a demandé une correction
   IF v_dossier THEN
@@ -517,7 +566,8 @@ BEGIN
     'ref', t.ref, 'nom', t.nom, 'nouveau', t.version = 1,
     'joueurs', (SELECT count(*) FROM tournoi_members WHERE team_id = t.id AND role = 'joueur'),
     'abonnements', coalesce((SELECT jsonb_agg(jsonb_build_object('id', id, 'abonnement', abonnement))
-                             FROM tournoi_push WHERE email ILIKE '%admin%'), '[]'::jsonb));
+                             FROM tournoi_push p
+                            WHERE EXISTS (SELECT 1 FROM tournoi_acces a WHERE a.email = lower(p.email) AND a.admin)), '[]'::jsonb));
 END $$;
 
 CREATE OR REPLACE FUNCTION tournoi_push_oublier(p_endpoint TEXT) RETURNS VOID
@@ -526,7 +576,7 @@ LANGUAGE sql SECURITY DEFINER SET search_path = public AS $$
 $$;
 
 -- ============================================================
--- Admin (email contenant « admin ») — le staff ne fait que lire
+-- Admin (liste tournoi_acces) — le staff ne fait que lire
 -- ============================================================
 
 -- Actions sur un dossier. p_version = version lue par l'admin : si quelqu'un a modifié entre-temps -> VERSION.
@@ -579,7 +629,8 @@ BEGIN
         'champ', c ->> 'champ', 'message', btrim(c ->> 'message')));
     END LOOP;
     -- Demander une nouvelle capture = paiement refusé
-    IF EXISTS (SELECT 1 FROM jsonb_array_elements(v_corr) x WHERE x ->> 'champ' = 'paiement') AND t.paiement_statut <> 'ok' THEN
+    -- (même si le paiement était validé : sinon le coach ne pourrait jamais répondre)
+    IF EXISTS (SELECT 1 FROM jsonb_array_elements(v_corr) x WHERE x ->> 'champ' = 'paiement') THEN
       UPDATE tournoi_teams SET paiement_statut = 'refuse', paiement_capture = NULL,
              paiement_motif = (SELECT x ->> 'message' FROM jsonb_array_elements(v_corr) x WHERE x ->> 'champ' = 'paiement' LIMIT 1),
              journal = journal || _tournoi_journal('ancienne_capture', jsonb_build_object('capture', t.paiement_capture))
@@ -602,12 +653,12 @@ BEGIN
 
   ELSIF p_action = 'attente' THEN
     IF t.statut = 'refuse' THEN RAISE EXCEPTION 'STATUT'; END IF;
-    UPDATE tournoi_teams SET statut = 'attente', confirme_at = NULL WHERE id = t.id;
+    UPDATE tournoi_teams SET statut = 'attente', confirme_at = NULL, corrections = '[]' WHERE id = t.id;
 
   ELSIF p_action = 'remettre' THEN
     -- Retour en traitement (déconfirmer, sortir de l'attente, annuler un refus)
     BEGIN
-      UPDATE tournoi_teams SET statut = 'recu', motif = NULL, confirme_at = NULL WHERE id = t.id;
+      UPDATE tournoi_teams SET statut = 'recu', motif = NULL, confirme_at = NULL, corrections = '[]' WHERE id = t.id;
     EXCEPTION WHEN unique_violation THEN RAISE EXCEPTION 'EQUIPE_EXISTE';
     END;
 
@@ -663,6 +714,12 @@ BEGIN
   SELECT * INTO t FROM tournoi_teams WHERE id = m.team_id FOR UPDATE;
   IF t.statut = 'confirme' THEN RAISE EXCEPTION 'STATUT'; END IF;
   DELETE FROM tournoi_members WHERE id = m.id;
+  -- Les corrections demandées pour cette personne n'ont plus lieu d'être (sinon le coach serait bloqué)
+  UPDATE tournoi_teams SET corrections = coalesce((SELECT jsonb_agg(x) FROM jsonb_array_elements(corrections) x
+                                                    WHERE x ->> 'membre_id' IS DISTINCT FROM m.id::text), '[]'::jsonb)
+   WHERE id = t.id;
+  UPDATE tournoi_teams SET statut = CASE WHEN _tournoi_confirmees() >= (SELECT places FROM tournoi_settings WHERE id = 1) THEN 'attente' ELSE 'recu' END
+   WHERE id = t.id AND statut = 'a_corriger' AND corrections = '[]'::jsonb;
   UPDATE tournoi_teams SET version = version + 1, updated_at = now(),
          journal = journal || _tournoi_journal('membre_retire', jsonb_build_object('nom', m.prenom || ' ' || m.nom))
    WHERE id = t.id;
@@ -745,11 +802,55 @@ BEGIN
     'equipe', t.nom, 'ref', t.ref, 'statut', t.statut, 'deja_present_at', v_deja);
 END $$;
 
--- Droits d'exécution
+-- ============================================================
+-- Accès staff
+-- ============================================================
+
+-- Ce que le compte connecté peut faire dans le tournoi (la page staff s'en sert pour s'afficher)
+CREATE OR REPLACE FUNCTION tournoi_mon_acces() RETURNS JSONB
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
+  SELECT jsonb_build_object('staff', _tournoi_staff(), 'admin', _tournoi_admin(), 'email', lower(coalesce(auth.jwt() ->> 'email', '')))
+$$;
+
+-- Ajouter / modifier / retirer un email de la liste (admin). On ne peut ni se retirer soi-même ni s'enlever le rôle admin.
+CREATE OR REPLACE FUNCTION tournoi_admin_acces(p_email TEXT, p_admin BOOLEAN, p_retirer BOOLEAN DEFAULT false) RETURNS VOID
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE v TEXT := lower(btrim(coalesce(p_email, '')));
+BEGIN
+  IF NOT _tournoi_admin() THEN RAISE EXCEPTION 'INTERDIT'; END IF;
+  IF v !~ '^[^@\s]+@[^@\s]+\.[^@\s]+$' THEN RAISE EXCEPTION 'EMAIL_INVALIDE'; END IF;
+  IF v LIKE '%@transport.fiveur.com' THEN RAISE EXCEPTION 'EMAIL_PARENT'; END IF;
+  IF v = lower(coalesce(auth.jwt() ->> 'email', '')) THEN RAISE EXCEPTION 'ACCES_SOI'; END IF;
+  IF p_retirer THEN
+    DELETE FROM tournoi_acces WHERE email = v;
+    DELETE FROM tournoi_push WHERE lower(email) = v;
+  ELSE
+    INSERT INTO tournoi_acces (email, admin) VALUES (v, coalesce(p_admin, false))
+    ON CONFLICT (email) DO UPDATE SET admin = EXCLUDED.admin;
+  END IF;
+END $$;
+
+-- Droits d'exécution : les fonctions internes ne sont pas appelables depuis le site
+REVOKE EXECUTE ON FUNCTION _tournoi_norm(TEXT), _tournoi_tel(TEXT), _tournoi_date(TEXT), _tournoi_txt(TEXT, TEXT),
+  _tournoi_piece(TEXT, BOOLEAN, TEXT, BOOLEAN), _tournoi_journal(TEXT, JSONB), _tournoi_confirmees(),
+  _tournoi_infos_json(tournoi_settings), _tournoi_vue(UUID), _tournoi_valider_joueur(JSONB, TEXT, tournoi_settings)
+  FROM PUBLIC, anon, authenticated;
+-- _tournoi_staff / _tournoi_admin servent aux règles de lecture : les comptes connectés doivent pouvoir les évaluer
+REVOKE EXECUTE ON FUNCTION _tournoi_staff(), _tournoi_admin() FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION _tournoi_staff(), _tournoi_admin() TO authenticated;
+REVOKE EXECUTE ON FUNCTION tournoi_admin(UUID, INT, TEXT, JSONB), tournoi_admin_verifier(UUID, BOOLEAN),
+  tournoi_admin_membre(UUID, JSONB), tournoi_admin_retirer(UUID), tournoi_admin_reglages(JSONB),
+  tournoi_admin_pieces(), tournoi_admin_pieces_effacees(), tournoi_presence(UUID, BOOLEAN), tournoi_scan(TEXT),
+  tournoi_mon_acces(), tournoi_admin_acces(TEXT, BOOLEAN, BOOLEAN)
+  FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION tournoi_infos(), tournoi_deposer(JSONB), tournoi_connexion(TEXT, TEXT, TEXT),
   tournoi_suivi(TEXT), tournoi_corriger(TEXT, JSONB), tournoi_notif_abonnements(TEXT), tournoi_push_oublier(TEXT)
   TO anon, authenticated;
 GRANT EXECUTE ON FUNCTION tournoi_admin(UUID, INT, TEXT, JSONB), tournoi_admin_verifier(UUID, BOOLEAN),
   tournoi_admin_membre(UUID, JSONB), tournoi_admin_retirer(UUID), tournoi_admin_reglages(JSONB),
-  tournoi_admin_pieces(), tournoi_admin_pieces_effacees(), tournoi_presence(UUID, BOOLEAN), tournoi_scan(TEXT)
+  tournoi_admin_pieces(), tournoi_admin_pieces_effacees(), tournoi_presence(UUID, BOOLEAN), tournoi_scan(TEXT),
+  tournoi_mon_acces(), tournoi_admin_acces(TEXT, BOOLEAN, BOOLEAN)
   TO authenticated;
+
+-- Pour vérifier : comptes qui ont accès au tournoi (admin = peut agir, sinon lecture seule)
+SELECT email, admin FROM tournoi_acces ORDER BY admin DESC, email;
