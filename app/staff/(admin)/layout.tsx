@@ -28,6 +28,7 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { supabase } from "@/lib/supabase";
+import { deconnecterStaff, monAccesStaff } from "@/lib/acces-staff";
 
 const SIDEBAR_LINKS = [
   { href: "/staff/dashboard", label: "Tableau de bord", icon: LayoutDashboard },
@@ -59,15 +60,17 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   const [aTraiter, setATraiter] = useState(0);
   // Tournoi U13 : dossiers reçus à vérifier
   const [tournoi, setTournoi] = useState(0);
+  const [refus, setRefus] = useState<"" | "reseau">("");
 
   useEffect(() => {
-    supabase.auth.getUser().then(({ data }) => {
-      if (!data.user) {
-        router.replace("/staff");
-      } else {
-        setAuthed(true);
-        setUserEmail(data.user.email || "Admin");
-      }
+    // Réservé aux admins de la liste du staff ; un membre « gestion » est renvoyé vers son espace
+    monAccesStaff().then(async (a) => {
+      if (!a) { router.replace("/staff"); return; }
+      if (a.erreur) { setRefus("reseau"); return; }
+      if (!a.staff) { await deconnecterStaff(); router.replace("/staff?refus=1"); return; }
+      if (!a.admin) { router.replace("/staff/gestion/reservations"); return; }
+      setAuthed(true);
+      setUserEmail(a.email || "Admin");
     });
   }, [router]);
 
@@ -90,9 +93,17 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   }, [authed, pathname]);
 
   async function handleLogout() {
-    await supabase.auth.signOut();
-    document.cookie = "fiver_session=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT;";
+    await deconnecterStaff();
     router.replace("/staff");
+  }
+
+  if (refus === "reseau") {
+    return (
+      <div className="flex min-h-screen flex-col items-center justify-center gap-4 bg-fiver-black px-6 text-center">
+        <p className="text-sm text-white/70">Vérification de votre accès impossible. Vérifiez votre connexion internet.</p>
+        <button onClick={() => window.location.reload()} className="rounded-md bg-fiver-green px-5 py-2.5 text-sm font-bold text-fiver-black">Réessayer</button>
+      </div>
+    );
   }
 
   if (!authed) {

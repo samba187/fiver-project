@@ -17,7 +17,7 @@ import {
   Trophy,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { supabase } from "@/lib/supabase";
+import { deconnecterStaff, monAccesStaff } from "@/lib/acces-staff";
 
 const SIDEBAR_LINKS = [
   { href: "/staff/gestion/accueil", label: "Accueil / Scan", icon: ScanLine },
@@ -35,22 +35,31 @@ export default function GestionLayout({ children }: { children: React.ReactNode 
   const [authed, setAuthed] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [userEmail, setUserEmail] = useState("Gestion");
+  const [reseau, setReseau] = useState(false);
 
+  // Réservé aux comptes de la liste du staff (Paramètres → Accès staff)
   useEffect(() => {
-    supabase.auth.getUser().then(({ data }) => {
-      if (!data.user) {
-        router.replace("/staff");
-      } else {
-        setAuthed(true);
-        setUserEmail(data.user.email || "Gestion");
-      }
+    monAccesStaff().then(async (a) => {
+      if (!a) { router.replace("/staff"); return; }
+      if (a.erreur) { setReseau(true); return; }
+      if (!a.staff) { await deconnecterStaff(); router.replace("/staff?refus=1"); return; }
+      setAuthed(true);
+      setUserEmail(a.email || "Gestion");
     });
   }, [router]);
 
   async function handleLogout() {
-    await supabase.auth.signOut();
-    document.cookie = "fiver_session=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT;";
+    await deconnecterStaff();
     router.replace("/staff");
+  }
+
+  if (reseau) {
+    return (
+      <div className="flex min-h-screen flex-col items-center justify-center gap-4 bg-fiver-black px-6 text-center">
+        <p className="text-sm text-white/70">Vérification de votre accès impossible. Vérifiez votre connexion internet.</p>
+        <button onClick={() => window.location.reload()} className="rounded-md bg-fiver-green px-5 py-2.5 text-sm font-bold text-fiver-black">Réessayer</button>
+      </div>
+    );
   }
 
   if (!authed) {

@@ -8,6 +8,7 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { supabase } from "@/lib/supabase";
+import { fonctionAbsente, monAccesStaff } from "@/lib/acces-staff";
 import { envoyerPiece, nouvelId, telLisible, lienWhatsApp, dateValide, type ChampCorrection, type StatutDossier } from "@/lib/tournoi";
 import {
   chargerTournoi, liensPieces, doublonsEntreEquipes, erreurAdmin, LIBELLES_STATUT, COULEURS_STATUT,
@@ -22,34 +23,38 @@ import { ReglagesTournoi } from "./reglages";
 type Onglet = "dossiers" | "licences" | "entree" | "reglages";
 type Filtre = "tous" | "a_traiter" | "paiement" | "a_corriger" | "confirme" | "attente" | "refuse";
 
-// Les droits viennent de la base (liste « Accès staff » du tournoi), pas de l'email :
+// Les droits viennent de la base (liste « Accès staff » de Paramètres), pas de l'email :
 // n'importe qui peut se créer un compte (ex. page Navette), il ne doit rien voir.
 export function TournoiStaff({ lectureSeule = false }: { lectureSeule?: boolean }) {
   const [acces, setAcces] = useState<{ staff: boolean; admin: boolean; email: string } | "sql" | null>(null);
   useEffect(() => {
-    supabase.rpc("tournoi_mon_acces").then(({ data, error }) => {
-      if (error) setAcces(/tournoi_mon_acces|function|schema cache/i.test(error.message) ? "sql" : { staff: false, admin: false, email: "" });
-      else setAcces(data as { staff: boolean; admin: boolean; email: string });
-    });
+    (async () => {
+      const a = await monAccesStaff();
+      if (!a || a.erreur) { setAcces({ staff: false, admin: false, email: a?.email || "" }); return; }
+      if (a.sqlManquant) { setAcces("sql"); return; }
+      // Tournoi pas encore installé (tables absentes)
+      const t = await supabase.rpc("tournoi_infos");
+      setAcces(t.error && fonctionAbsente(t.error) ? "sql" : a);
+    })();
   }, []);
   if (acces === null) return <div className="flex justify-center p-16"><Loader2 className="h-6 w-6 animate-spin text-white/40" /></div>;
   if (acces === "sql") return (
     <div className="mx-auto max-w-2xl p-4 lg:p-8">
-      <p className="rounded-lg border border-red-500/30 bg-red-500/10 p-4 text-sm text-red-200">Le tournoi n&apos;est pas encore installé (ou pas à jour) : collez le SQL supabase-migration-tournoi-u13.sql dans Supabase.</p>
+      <p className="rounded-lg border border-red-500/30 bg-red-500/10 p-4 text-sm text-red-200">Le tournoi n&apos;est pas encore installé (ou pas à jour) : collez dans Supabase supabase-securite-1-acces-staff.sql puis supabase-migration-tournoi-u13.sql.</p>
     </div>
   );
   if (!acces.staff) return (
     <div className="mx-auto max-w-2xl p-4 lg:p-8" data-testid="sans-acces">
       <h1 className="mb-3 flex items-center gap-2 font-heading text-2xl font-bold uppercase text-white"><Trophy className="h-6 w-6 text-fiver-green" /> Tournoi U13</h1>
       <p className="rounded-lg border border-amber-400/30 bg-amber-400/10 p-4 text-sm text-amber-100">
-        Votre compte{acces.email ? ` (${acces.email})` : ""} n&apos;a pas accès aux dossiers du tournoi. Demandez à l&apos;admin de vous ajouter dans Tournoi U13 → Réglages → Accès staff.
+        Votre compte{acces.email ? ` (${acces.email})` : ""} n&apos;a pas accès aux dossiers du tournoi. Demandez à l&apos;admin de vous ajouter dans Paramètres → Accès staff.
       </p>
     </div>
   );
-  return <EspaceTournoi admin={acces.admin && !lectureSeule} moi={acces.email} />;
+  return <EspaceTournoi admin={acces.admin && !lectureSeule} />;
 }
 
-function EspaceTournoi({ admin, moi }: { admin: boolean; moi: string }) {
+function EspaceTournoi({ admin }: { admin: boolean }) {
   const [onglet, setOnglet] = useState<Onglet>("dossiers");
   const [equipes, setEquipes] = useState<Equipe[]>([]);
   const [reglages, setReglages] = useState<Reglages | null>(null);
@@ -132,7 +137,7 @@ function EspaceTournoi({ admin, moi }: { admin: boolean; moi: string }) {
           {onglet === "dossiers" && <ListeDossiers equipes={equipes} onOuvrir={setOuverte} chargement={chargement} />}
           {onglet === "licences" && <Licences equipes={equipes} reglages={reglages} admin={admin} onRecharger={charger} />}
           {onglet === "entree" && <ControleEntree equipes={equipes} onRecharger={charger} />}
-          {onglet === "reglages" && admin && reglages && <ReglagesTournoi reglages={reglages} equipes={equipes} onRecharger={charger} moi={moi} />}
+          {onglet === "reglages" && admin && reglages && <ReglagesTournoi reglages={reglages} equipes={equipes} onRecharger={charger} />}
         </>
       )}
 

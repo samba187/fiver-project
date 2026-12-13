@@ -5,6 +5,7 @@ import Image from "next/image";
 import { Navigation } from "@/components/navigation";
 import { Footer } from "@/components/footer";
 import { supabase } from "@/lib/supabase";
+import { fonctionAbsente } from "@/lib/acces-staff";
 import { fetchSaisonCourante } from "@/lib/academy";
 import { compressImage } from "@/lib/compress-image";
 import { Loader2, MapPin, Camera, Bus, Calendar, Check, AlertCircle } from "lucide-react";
@@ -166,9 +167,16 @@ export default function TransportPage() {
     setAuthError("");
 
     try {
-      // 1. Check if phone already in academy_registrations to link
-      const { data: childMatch } = await supabase.from("academy_registrations")
-        .select("id, prenom, nom").eq("telephone_parent", phone).order("saison", { ascending: false }).limit(1).maybeSingle();
+      // 1. Enfant inscrit à l'Academy avec ce numéro (prénom + nom seulement, via une fonction du serveur)
+      let childMatch: { id: number; prenom: string; nom: string } | null = null;
+      const enfant = await supabase.rpc("navette_enfant", { p_telephone: phone });
+      if (!enfant.error) childMatch = enfant.data;
+      else if (fonctionAbsente(enfant.error)) {
+        // SQL de sécurité pas encore collé : ancienne lecture directe
+        const { data } = await supabase.from("academy_registrations")
+          .select("id, prenom, nom").eq("telephone_parent", phone).order("saison", { ascending: false }).limit(1).maybeSingle();
+        childMatch = data;
+      }
 
       // 2. Sign up
       const { data: authData, error: signUpError } = await supabase.auth.signUp({

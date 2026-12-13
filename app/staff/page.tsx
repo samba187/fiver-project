@@ -1,11 +1,12 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import Image from "next/image";
 import { Lock, ArrowLeft, AlertCircle } from "lucide-react";
 import { supabase } from "@/lib/supabase";
+import { deconnecterStaff, monAccesStaff } from "@/lib/acces-staff";
 
 export default function StaffPage() {
   const [email, setEmail] = useState("");
@@ -14,12 +15,17 @@ export default function StaffPage() {
   const [loading, setLoading] = useState(false);
   const router = useRouter();
 
+  // Renvoyé ici par une page staff : compte sans accès
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get("refus")) setError("Ce compte n'a pas accès à l'espace staff. Demandez à l'admin de vous ajouter.");
+  }, []);
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError("");
     setLoading(true);
 
-    const { data: authData, error: authError } = await supabase.auth.signInWithPassword({
+    const { error: authError } = await supabase.auth.signInWithPassword({
       email,
       password,
     });
@@ -30,11 +36,21 @@ export default function StaffPage() {
       return;
     }
 
+    // Être connecté ne suffit pas : le compte doit être dans la liste du staff (Paramètres → Accès staff)
+    const acces = await monAccesStaff();
+    if (!acces || !acces.staff) {
+      await deconnecterStaff();
+      setError(acces?.erreur
+        ? "Vérification impossible. Vérifiez votre connexion internet et réessayez."
+        : "Ce compte n'a pas accès à l'espace staff. Demandez à l'admin de vous ajouter.");
+      setLoading(false);
+      return;
+    }
+
     document.cookie = "fiver_session=true; path=/; max-age=86400; SameSite=Lax; Secure";
 
-    // Route based on role: emails containing "admin" go to admin dashboard, others to gestion
-    const userEmail = authData.user?.email?.toLowerCase() || "";
-    if (userEmail.includes("admin")) {
+    // Admin → tableau de bord ; les autres membres du staff → espace Gestion
+    if (acces.admin) {
       router.push("/staff/dashboard");
     } else {
       router.push("/staff/gestion/reservations");

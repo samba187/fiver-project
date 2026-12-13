@@ -3,6 +3,7 @@
 import { useState, useEffect } from "react";
 import { Save, Check, ChevronLeft, ChevronRight, X } from "lucide-react";
 import { supabase } from "@/lib/supabase";
+import { AccesStaff } from "@/components/staff/acces-staff";
 
 export default function ParametresPage() {
   const [loading, setLoading] = useState(true);
@@ -224,6 +225,8 @@ export default function ParametresPage() {
         <button onClick={handleSaveSettings} className="flex items-center justify-center gap-2 rounded-sm bg-fiver-green py-3 text-sm font-semibold uppercase tracking-wide text-fiver-black transition-opacity hover:opacity-90">
           {saved ? (<><Check className="h-4 w-4" /> Sauvegardé !</>) : (<><Save className="h-4 w-4" /> Enregistrer les paramètres</>)}
         </button>
+
+        <AccesStaff />
 
         <div className="rounded-lg border border-white/5 bg-white/[0.02] p-5">
           <h2 className="mb-4 font-[var(--font-heading)] text-sm font-semibold uppercase tracking-wide text-white">Changer le mot de passe</h2>

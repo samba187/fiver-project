@@ -607,8 +607,8 @@ function OngletCoachs({ coachs, onMaj }: { coachs: Coach[]; onMaj: () => Promise
       setMessage({
         ok: true,
         texte: data.session
-          ? `Compte créé. Le coach se connecte sur /staff avec ${mail} et le mot de passe choisi.`
-          : `Compte créé. Un email de confirmation a été envoyé à ${mail} : le coach doit cliquer le lien avant de se connecter.`,
+          ? `Compte créé et ajouté aux accès staff (espace Gestion). Le coach se connecte sur /staff avec ${mail} et le mot de passe choisi.`
+          : `Compte créé et ajouté aux accès staff (espace Gestion). Un email de confirmation a été envoyé à ${mail} : le coach doit cliquer le lien avant de se connecter.`,
       });
       setNom(""); setEmail(""); setMdp("");
       await onMaj();

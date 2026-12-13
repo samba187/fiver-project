@@ -1,6 +1,6 @@
 -- ============================================================
 -- GRAND TOURNOI U13 — inscriptions en ligne des équipes
--- À coller dans Supabase > SQL Editor. Peut être relancé sans risque.
+-- À coller dans Supabase > SQL Editor APRÈS supabase-securite-1-acces-staff.sql. Peut être relancé sans risque.
 -- N'ajoute que des tables / fonctions "tournoi_*" et un stockage privé :
 -- rien d'existant n'est modifié.
 -- ============================================================
@@ -97,36 +97,23 @@ CREATE TABLE IF NOT EXISTS tournoi_push (
 );
 
 -- ---------- Qui a accès au tournoi côté staff ----------
--- Être connecté ne suffit PAS : n'importe qui peut se créer un compte (ex. page Navette).
--- Seuls les emails de cette liste voient les dossiers ; admin = peut agir. Géré dans Staff > Tournoi U13 > Réglages.
-CREATE TABLE IF NOT EXISTS tournoi_acces (
-  email TEXT PRIMARY KEY CHECK (email = lower(email)),
-  admin BOOLEAN NOT NULL DEFAULT false,
-  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
-);
-ALTER TABLE tournoi_acces ENABLE ROW LEVEL SECURITY;
--- Première installation seulement : les comptes staff déjà existants (tous sauf les comptes Navette des parents).
--- Un email contenant « admin » devient admin, comme pour la connexion staff.
+-- Même liste que tout l'espace staff (table staff_acces, créée par supabase-securite-1-acces-staff.sql) :
+-- être connecté ne suffit pas ; admin = peut agir, les autres lisent seulement.
 DO $$ BEGIN
-  IF NOT EXISTS (SELECT 1 FROM tournoi_acces) THEN
-    INSERT INTO tournoi_acces (email, admin)
-    SELECT DISTINCT lower(email), lower(email) LIKE '%admin%' FROM auth.users
-     WHERE email IS NOT NULL AND lower(email) NOT LIKE '%@transport.fiveur.com'
-    ON CONFLICT (email) DO NOTHING;
+  IF to_regprocedure('public.est_staff()') IS NULL OR to_regclass('public.staff_acces') IS NULL THEN
+    RAISE EXCEPTION 'Collez d''abord le fichier supabase-securite-1-acces-staff.sql, puis relancez celui-ci.';
   END IF;
 END $$;
+-- Ancienne liste propre au tournoi (versions de test) : remplacée par staff_acces
+DROP FUNCTION IF EXISTS tournoi_mon_acces();
+DROP FUNCTION IF EXISTS tournoi_admin_acces(TEXT, BOOLEAN, BOOLEAN);
+DROP TABLE IF EXISTS tournoi_acces;
 
 CREATE OR REPLACE FUNCTION _tournoi_staff() RETURNS BOOLEAN
-LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
-  SELECT auth.uid() IS NOT NULL
-     AND EXISTS (SELECT 1 FROM tournoi_acces WHERE email = lower(coalesce(auth.jwt() ->> 'email', '')))
-$$;
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$ SELECT est_staff() $$;
 
 CREATE OR REPLACE FUNCTION _tournoi_admin() RETURNS BOOLEAN
-LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
-  SELECT auth.uid() IS NOT NULL
-     AND EXISTS (SELECT 1 FROM tournoi_acces WHERE email = lower(coalesce(auth.jwt() ->> 'email', '')) AND admin)
-$$;
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$ SELECT est_admin() $$;
 
 -- ---------- Sécurité ----------
 -- Personne n'écrit directement : tout passe par les fonctions ci-dessous.
@@ -141,8 +128,6 @@ DROP POLICY IF EXISTS "staff_lecture" ON tournoi_teams;
 CREATE POLICY "staff_lecture" ON tournoi_teams FOR SELECT TO authenticated USING (_tournoi_staff());
 DROP POLICY IF EXISTS "staff_lecture" ON tournoi_members;
 CREATE POLICY "staff_lecture" ON tournoi_members FOR SELECT TO authenticated USING (_tournoi_staff());
-DROP POLICY IF EXISTS "admin_lecture" ON tournoi_acces;
-CREATE POLICY "admin_lecture" ON tournoi_acces FOR SELECT TO authenticated USING (_tournoi_admin());
 -- Chacun ne gère que ses propres abonnements aux notifications
 DROP POLICY IF EXISTS "staff_push" ON tournoi_push;
 CREATE POLICY "staff_push" ON tournoi_push FOR ALL TO authenticated
@@ -567,7 +552,7 @@ BEGIN
     'joueurs', (SELECT count(*) FROM tournoi_members WHERE team_id = t.id AND role = 'joueur'),
     'abonnements', coalesce((SELECT jsonb_agg(jsonb_build_object('id', id, 'abonnement', abonnement))
                              FROM tournoi_push p
-                            WHERE EXISTS (SELECT 1 FROM tournoi_acces a WHERE a.email = lower(p.email) AND a.admin)), '[]'::jsonb));
+                            WHERE EXISTS (SELECT 1 FROM staff_acces a WHERE a.email = lower(p.email) AND a.admin)), '[]'::jsonb));
 END $$;
 
 CREATE OR REPLACE FUNCTION tournoi_push_oublier(p_endpoint TEXT) RETURNS VOID
@@ -576,7 +561,7 @@ LANGUAGE sql SECURITY DEFINER SET search_path = public AS $$
 $$;
 
 -- ============================================================
--- Admin (liste tournoi_acces) — le staff ne fait que lire
+-- Admin (liste staff_acces) — le staff ne fait que lire
 -- ============================================================
 
 -- Actions sur un dossier. p_version = version lue par l'admin : si quelqu'un a modifié entre-temps -> VERSION.
@@ -802,34 +787,6 @@ BEGIN
     'equipe', t.nom, 'ref', t.ref, 'statut', t.statut, 'deja_present_at', v_deja);
 END $$;
 
--- ============================================================
--- Accès staff
--- ============================================================
-
--- Ce que le compte connecté peut faire dans le tournoi (la page staff s'en sert pour s'afficher)
-CREATE OR REPLACE FUNCTION tournoi_mon_acces() RETURNS JSONB
-LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
-  SELECT jsonb_build_object('staff', _tournoi_staff(), 'admin', _tournoi_admin(), 'email', lower(coalesce(auth.jwt() ->> 'email', '')))
-$$;
-
--- Ajouter / modifier / retirer un email de la liste (admin). On ne peut ni se retirer soi-même ni s'enlever le rôle admin.
-CREATE OR REPLACE FUNCTION tournoi_admin_acces(p_email TEXT, p_admin BOOLEAN, p_retirer BOOLEAN DEFAULT false) RETURNS VOID
-LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
-DECLARE v TEXT := lower(btrim(coalesce(p_email, '')));
-BEGIN
-  IF NOT _tournoi_admin() THEN RAISE EXCEPTION 'INTERDIT'; END IF;
-  IF v !~ '^[^@\s]+@[^@\s]+\.[^@\s]+$' THEN RAISE EXCEPTION 'EMAIL_INVALIDE'; END IF;
-  IF v LIKE '%@transport.fiveur.com' THEN RAISE EXCEPTION 'EMAIL_PARENT'; END IF;
-  IF v = lower(coalesce(auth.jwt() ->> 'email', '')) THEN RAISE EXCEPTION 'ACCES_SOI'; END IF;
-  IF p_retirer THEN
-    DELETE FROM tournoi_acces WHERE email = v;
-    DELETE FROM tournoi_push WHERE lower(email) = v;
-  ELSE
-    INSERT INTO tournoi_acces (email, admin) VALUES (v, coalesce(p_admin, false))
-    ON CONFLICT (email) DO UPDATE SET admin = EXCLUDED.admin;
-  END IF;
-END $$;
-
 -- Droits d'exécution : les fonctions internes ne sont pas appelables depuis le site
 REVOKE EXECUTE ON FUNCTION _tournoi_norm(TEXT), _tournoi_tel(TEXT), _tournoi_date(TEXT), _tournoi_txt(TEXT, TEXT),
   _tournoi_piece(TEXT, BOOLEAN, TEXT, BOOLEAN), _tournoi_journal(TEXT, JSONB), _tournoi_confirmees(),
@@ -840,17 +797,15 @@ REVOKE EXECUTE ON FUNCTION _tournoi_staff(), _tournoi_admin() FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION _tournoi_staff(), _tournoi_admin() TO authenticated;
 REVOKE EXECUTE ON FUNCTION tournoi_admin(UUID, INT, TEXT, JSONB), tournoi_admin_verifier(UUID, BOOLEAN),
   tournoi_admin_membre(UUID, JSONB), tournoi_admin_retirer(UUID), tournoi_admin_reglages(JSONB),
-  tournoi_admin_pieces(), tournoi_admin_pieces_effacees(), tournoi_presence(UUID, BOOLEAN), tournoi_scan(TEXT),
-  tournoi_mon_acces(), tournoi_admin_acces(TEXT, BOOLEAN, BOOLEAN)
+  tournoi_admin_pieces(), tournoi_admin_pieces_effacees(), tournoi_presence(UUID, BOOLEAN), tournoi_scan(TEXT)
   FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION tournoi_infos(), tournoi_deposer(JSONB), tournoi_connexion(TEXT, TEXT, TEXT),
   tournoi_suivi(TEXT), tournoi_corriger(TEXT, JSONB), tournoi_notif_abonnements(TEXT), tournoi_push_oublier(TEXT)
   TO anon, authenticated;
 GRANT EXECUTE ON FUNCTION tournoi_admin(UUID, INT, TEXT, JSONB), tournoi_admin_verifier(UUID, BOOLEAN),
   tournoi_admin_membre(UUID, JSONB), tournoi_admin_retirer(UUID), tournoi_admin_reglages(JSONB),
-  tournoi_admin_pieces(), tournoi_admin_pieces_effacees(), tournoi_presence(UUID, BOOLEAN), tournoi_scan(TEXT),
-  tournoi_mon_acces(), tournoi_admin_acces(TEXT, BOOLEAN, BOOLEAN)
+  tournoi_admin_pieces(), tournoi_admin_pieces_effacees(), tournoi_presence(UUID, BOOLEAN), tournoi_scan(TEXT)
   TO authenticated;
 
 -- Pour vérifier : comptes qui ont accès au tournoi (admin = peut agir, sinon lecture seule)
-SELECT email, admin FROM tournoi_acces ORDER BY admin DESC, email;
+SELECT email, CASE WHEN admin THEN 'admin (agit)' ELSE 'lecture seule' END AS tournoi FROM staff_acces ORDER BY admin DESC, email;

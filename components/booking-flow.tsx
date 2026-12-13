@@ -3,6 +3,18 @@
 import { useState, useMemo, useEffect, useCallback } from "react";
 import { cn } from "@/lib/utils";
 import { supabase } from "@/lib/supabase";
+import { fonctionAbsente } from "@/lib/acces-staff";
+
+// Créneaux déjà pris (heure + terrain seulement : le public ne voit plus les noms ni les téléphones).
+// Si le SQL de sécurité n'est pas encore collé, on lit la table comme avant.
+async function lireCreneauxPris(dateStr: string, terrain?: string): Promise<{ time: string; pitch: string }[]> {
+  const { data, error } = await supabase.rpc("creneaux_pris", { p_date: dateStr, p_terrain: terrain ?? null });
+  if (!error) return (data as { time: string; pitch: string }[]) || [];
+  if (!fonctionAbsente(error)) return [];
+  let q = supabase.from("reservations").select("time, pitch").eq("date", dateStr).neq("status", "cancelled").neq("status", "deleted");
+  if (terrain) q = q.eq("pitch", terrain);
+  return (await q).data || [];
+}
 import { Calendar, Clock, LayoutGrid, User, ChevronLeft, ChevronRight, Check, Loader2, Smartphone, CreditCard, Repeat } from "lucide-react";
 
 const PAYMENT_METHODS = [
@@ -150,17 +162,10 @@ export function BookingFlow() {
     async function fetchBooked() {
       if (!selectedDate) return;
       const dateStr = formatDateStr(selectedDate);
-      const { data } = await supabase
-        .from("reservations")
-        .select("time, pitch")
-        .eq("date", dateStr)
-        .neq("status", "cancelled")
-        .neq("status", "deleted");
-      if (data) {
-        const set = new Set<string>();
-        data.forEach((r) => set.add(`${r.pitch}:${r.time}`));
-        setBookedSlots(set);
-      }
+      const data = await lireCreneauxPris(dateStr);
+      const set = new Set<string>();
+      data.forEach((r) => set.add(`${r.pitch}:${r.time}`));
+      setBookedSlots(set);
     }
     fetchBooked();
   }, [selectedDate]);
@@ -178,15 +183,8 @@ export function BookingFlow() {
       const futureDate = addWeeks(selectedDate, w);
       const dateStr = formatDateStr(futureDate);
 
-      const { data } = await supabase
-        .from("reservations")
-        .select("time, pitch")
-        .eq("date", dateStr)
-        .eq("pitch", selectedPitch)
-        .neq("status", "cancelled")
-        .neq("status", "deleted");
-
-      avail[w] = !(data && data.some(r => r.time === selectedSlot));
+      const data = await lireCreneauxPris(dateStr, selectedPitch);
+      avail[w] = !data.some(r => r.time === selectedSlot);
     }
 
     setWeekAvailability(avail);
@@ -226,7 +224,7 @@ export function BookingFlow() {
     setStep(0); setMode(null); setSelectedDate(null); setSelectedSlot(null); setSelectedPitch(null);
     setSelectedWeekOffsets([0]);
     setConfirmed(false); setError("");
-    if (!isLoggedIn) { setName(""); setPhone(""); setEmail(""); }
+    setName(""); setPhone(""); setEmail("");
   }
 
   function prevMonth() { if (viewMonth === 0) { setViewMonth(11); setViewYear(viewYear - 1); } else setViewMonth(viewMonth - 1); }
@@ -255,50 +253,30 @@ export function BookingFlow() {
     setError("");
 
     try {
-      // Check if client is banned
-      const { data: clientCheck } = await supabase.from("clients").select("is_banned").eq("phone", phone).single();
-      if (clientCheck?.is_banned) {
-        setError("Votre numéro est bloqué. Contactez l'administration de Fiveur Arena.");
-        setSubmitting(false);
-        return;
-      }
-
       const recurrenceGroup = selectedWeekOffsets.length > 1 ? crypto.randomUUID() : null;
       const declaredDeposit = totalPrice;
+      const dates = selectedWeekOffsets.map(w => formatDateStr(addWeeks(selectedDate, w)));
 
-      // Create all reservations
-      const inserts = [];
-      for (const w of selectedWeekOffsets) {
-        const date = addWeeks(selectedDate, w);
-        const dateStr = formatDateStr(date);
-
-        // Verify slot still available
-        const { data: existing } = await supabase
-          .from("reservations").select("id")
-          .eq("date", dateStr).eq("time", selectedSlot).eq("pitch", selectedPitch)
-          .neq("status", "cancelled")
-          .neq("status", "deleted")
-          .limit(1);
-
-        if (existing && existing.length > 0) {
-          setError(`Le créneau ${selectedSlot} du ${date.toLocaleDateString("fr-FR")} est déjà pris.`);
+      // Tout se fait côté serveur : numéro bloqué, créneau encore libre, fiche client
+      const { data: rep, error: rpcError } = await supabase.rpc("reserver_creneaux", { p: {
+        nom: trimmedName, telephone: cleanPhone, email, heure: selectedSlot, terrain: selectedPitch,
+        dates, acompte: Math.round(declaredDeposit / totalSessions),
+      } });
+      if (rpcError && !fonctionAbsente(rpcError)) { setError("Erreur lors de la réservation."); setSubmitting(false); return; }
+      if (!rpcError) {
+        const r = rep as { ok?: boolean; erreur?: string; date?: string };
+        if (!r?.ok) {
+          setError(
+            r?.erreur === "BLOQUE" ? "Votre numéro est bloqué. Contactez l'administration de Fiveur Arena."
+            : r?.erreur === "PRIS" ? `Le créneau ${selectedSlot} du ${r.date ? new Date(r.date + "T12:00:00").toLocaleDateString("fr-FR") : ""} est déjà pris.`
+            : r?.erreur === "FERME" ? "Ce terrain ou cette date n'est pas disponible. Choisissez un autre créneau."
+            : "Réservation impossible : vérifiez votre nom, votre numéro et le créneau.");
           setSubmitting(false);
           return;
         }
-
-        inserts.push({
-          name: trimmedName, phone: cleanPhone, email, date: dateStr, time: selectedSlot,
-          pitch: selectedPitch, status: "pending",
-          payment_method: "Sur place", total_price: currentPrice,
-          amount_paid: 0, payment_confirmed: false,
-          is_recurring: selectedWeekOffsets.length > 1,
-          recurrence_group: recurrenceGroup,
-          deposit_amount: Math.round(declaredDeposit / totalSessions),
-        });
+      } else if (!(await ancienneReservation(recurrenceGroup, declaredDeposit))) {
+        return;
       }
-
-      const { error: dbError } = await supabase.from("reservations").insert(inserts);
-      if (dbError) { setError("Erreur lors de la réservation."); setSubmitting(false); return; }
 
       // Notify admin
       try {
@@ -320,6 +298,59 @@ export function BookingFlow() {
         return next;
       });
 
+      setConfirmed(true);
+    } catch { setError("Erreur de connexion."); }
+    setSubmitting(false);
+  }
+
+  // Ancien enregistrement direct, utilisé seulement tant que le SQL de sécurité n'est pas collé dans Supabase
+  async function ancienneReservation(recurrenceGroup: string | null, declaredDeposit: number): Promise<boolean> {
+    if (!selectedDate || !selectedSlot || !selectedPitch) return false;
+    const trimmedName = name.trim();
+    const cleanPhone = phone.replace(/\D/g, "");
+    {
+      // Check if client is banned
+      const { data: clientCheck } = await supabase.from("clients").select("is_banned").eq("phone", phone).single();
+      if (clientCheck?.is_banned) {
+        setError("Votre numéro est bloqué. Contactez l'administration de Fiveur Arena.");
+        setSubmitting(false);
+        return false;
+      }
+
+      // Create all reservations
+      const inserts = [];
+      for (const w of selectedWeekOffsets) {
+        const date = addWeeks(selectedDate, w);
+        const dateStr = formatDateStr(date);
+
+        // Verify slot still available
+        const { data: existing } = await supabase
+          .from("reservations").select("id")
+          .eq("date", dateStr).eq("time", selectedSlot).eq("pitch", selectedPitch)
+          .neq("status", "cancelled")
+          .neq("status", "deleted")
+          .limit(1);
+
+        if (existing && existing.length > 0) {
+          setError(`Le créneau ${selectedSlot} du ${date.toLocaleDateString("fr-FR")} est déjà pris.`);
+          setSubmitting(false);
+          return false;
+        }
+
+        inserts.push({
+          name: trimmedName, phone: cleanPhone, email, date: dateStr, time: selectedSlot,
+          pitch: selectedPitch, status: "pending",
+          payment_method: "Sur place", total_price: currentPrice,
+          amount_paid: 0, payment_confirmed: false,
+          is_recurring: selectedWeekOffsets.length > 1,
+          recurrence_group: recurrenceGroup,
+          deposit_amount: Math.round(declaredDeposit / totalSessions),
+        });
+      }
+
+      const { error: dbError } = await supabase.from("reservations").insert(inserts);
+      if (dbError) { setError("Erreur lors de la réservation."); setSubmitting(false); return false; }
+
       // Upsert client record
       const { data: existingClient } = await supabase.from("clients").select("id, total_bookings").eq("phone", cleanPhone).single();
       if (existingClient) {
@@ -328,9 +359,8 @@ export function BookingFlow() {
         await supabase.from("clients").insert({ name: trimmedName, phone: cleanPhone, total_bookings: totalSessions, last_booking: formatDateStr(selectedDate) });
       }
 
-      setConfirmed(true);
-    } catch { setError("Erreur de connexion."); }
-    setSubmitting(false);
+      return true;
+    }
   }
 
   // ─── CONFIRMED VIEW ──────────────────────────────────
