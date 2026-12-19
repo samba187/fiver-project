@@ -37,7 +37,7 @@ export function BanniereTournoi() {
         <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-fiver-green text-fiver-black"><Trophy className="h-6 w-6" /></div>
         <div className="min-w-0 flex-1">
           <p className="font-heading text-lg font-bold uppercase leading-tight text-white">Grand Tournoi U13 — inscriptions ouvertes</p>
-          <p className="text-sm text-white/65">Samedi 26 décembre · nés en {infos.annee_min}-{infos.annee_max} · 5 contre 5 · {infos.places_restantes > 0 ? `plus que ${infos.places_restantes} places` : "liste d'attente"}</p>
+          <p className="text-sm text-white/65">Samedi 26 décembre · nés en {infos.annee_min === infos.annee_max ? infos.annee_min : `${infos.annee_min}-${infos.annee_max}`} · 5 contre 5 · {infos.places_restantes > 0 ? `plus que ${infos.places_restantes} places` : "liste d'attente"}</p>
         </div>
         <span className="hidden shrink-0 items-center gap-1 rounded-lg bg-fiver-green px-4 py-2 text-sm font-bold uppercase text-fiver-black sm:flex">Inscrire mon équipe <ChevronRight className="h-4 w-4" /></span>
         <ChevronRight className="h-5 w-5 shrink-0 text-fiver-green sm:hidden" />

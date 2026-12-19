@@ -27,6 +27,8 @@ REVOKE EXECUTE ON FUNCTION _tournoi_valider_joueur(JSONB, TEXT, tournoi_settings
 -- ---------- 2. 10 joueurs ----------
 ALTER TABLE tournoi_settings ALTER COLUMN joueurs_max SET DEFAULT 10;
 UPDATE tournoi_settings SET joueurs_max = 10, updated_at = now() WHERE id = 1 AND joueurs_max < 10;
+-- Années de naissance élargies : 2011 à 2016 (avant 2013-2014)
+UPDATE tournoi_settings SET annee_min = 2011, annee_max = 2016, updated_at = now() WHERE id = 1;
 
 -- ---------- 3. Badges de l'organisation ----------
 CREATE TABLE IF NOT EXISTS tournoi_badges (
