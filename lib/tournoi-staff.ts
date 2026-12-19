@@ -26,6 +26,18 @@ export interface Reglages {
   taille_max_mo: number; conservation_jours: number; pieces_supprimees_le: string | null;
 }
 
+/** Badge de l'organisation (gérant, arbitre, staff…), sans équipe. */
+export interface BadgeOrga { id: string; nom: string; prenom: string; fonction: string; photo: string | null; created_at: string }
+
+export const FONCTIONS_ORGA = ["Gérant", "Organisation", "Arbitre", "Staff", "Médical", "Sécurité", "Presse", "Bénévole", "Invité"];
+
+/** null = le SQL v2 (table tournoi_badges) n'est pas encore collé. */
+export async function chargerBadges(): Promise<BadgeOrga[] | null> {
+  const { data, error } = await supabase.from("tournoi_badges").select("*").order("created_at", { ascending: true });
+  if (error) return null;
+  return data as BadgeOrga[];
+}
+
 export const ordreMembres = (a: Membre, b: Membre) => {
   const r = (m: Membre) => (m.role === "responsable" ? 0 : m.role === "adjoint" ? 1 : 2);
   return r(a) - r(b) || a.ordre - b.ordre;
@@ -86,6 +98,10 @@ export const ERREURS_ADMIN: Record<string, string> = {
   MEMBRE_INTROUVABLE: "Membre introuvable (rechargez la page).",
   DATE: "Date invalide.",
   CHAMP: "Champ vide ou trop long.",
+  TROP_DE_BADGES: "200 badges maximum.",
+  INTROUVABLE: "Introuvable (rechargez la page).",
+  PIECE_DEJA_UTILISEE: "Cette photo est déjà utilisée ailleurs : reprenez-en une.",
+  PIECE_ABSENTE: "La photo n'a pas été reçue : renvoyez-la.",
 };
 
 export function erreurAdmin(msg: string | undefined): string {

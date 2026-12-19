@@ -18,6 +18,7 @@ import {
 import { SuiviDossier } from "./suivi";
 
 const CLE_BROUILLON = "fiveur-tournoi-u13-brouillon";
+const CLE_EN_SAISIE = "fiveur-tournoi-u13-en-saisie";
 const CLE_DOSSIERS = "fiveur-tournoi-u13-dossiers";
 const CLE_LANGUE = "fiveur-tournoi-langue";
 
@@ -76,10 +77,23 @@ export function InscriptionTournoi() {
     const tok = params.get("t");
     if (tok) { setTokenSuivi(tok); setVue("suivi"); }
     else if (params.get("suivi") !== null) setVue("suivi");
+    else {
+      // Page rechargée en pleine saisie (Android ferme parfois la page pendant une photo) :
+      // on reprend directement le formulaire là où il en était, au lieu de revenir à l'accueil.
+      let enSaisie = false;
+      try { enSaisie = sessionStorage.getItem(CLE_EN_SAISIE) === "1"; } catch { /* navigation privée */ }
+      const ancien = enSaisie ? lireLocal<Brouillon>(CLE_BROUILLON) : null;
+      if (ancien && ancien.resp && Array.isArray(ancien.joueurs)) { setB({ ...brouillonVide(), ...ancien }); setVue("inscription"); }
+    }
     chargerInfos();
   }, [chargerInfos]);
 
   useEffect(() => { ecrireLocal(CLE_LANGUE, langue); document.documentElement.lang = langue; }, [langue]);
+
+  // Saisie en cours dans cet onglet (sert à la reprise automatique ci-dessus)
+  useEffect(() => {
+    try { if (vue === "inscription") sessionStorage.setItem(CLE_EN_SAISIE, "1"); else sessionStorage.removeItem(CLE_EN_SAISIE); } catch { /* navigation privée */ }
+  }, [vue]);
 
   // Brouillon gardé sur le téléphone à chaque changement
   useEffect(() => { if (b) ecrireLocal(CLE_BROUILLON, b); }, [b]);

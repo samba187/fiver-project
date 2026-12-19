@@ -224,7 +224,7 @@ function ListeDossiers({ equipes, onOuvrir, chargement }: { equipes: Equipe[]; o
 // ---------- Fiche équipe ----------
 
 const CHAMPS_MEMBRE: { id: ChampCorrection; label: string; joueur?: boolean }[] = [
-  { id: "photo", label: "Portrait / photo" }, { id: "cni_recto", label: "Carte recto", joueur: true }, { id: "cni_verso", label: "Carte verso", joueur: true },
+  { id: "photo", label: "Portrait / photo" }, { id: "cni_recto", label: "Carte recto", joueur: true },
   { id: "nom", label: "Nom" }, { id: "prenom", label: "Prénom" }, { id: "date_naissance", label: "Date de naissance", joueur: true },
 ];
 const CHAMPS_EQUIPE: { id: ChampCorrection; label: string }[] = [
@@ -391,7 +391,7 @@ function FicheEquipe({ equipe: e, equipes, reglages, admin, onFermer, onRecharge
         <div className={cn("grid gap-2", m.role === "joueur" ? "grid-cols-3" : "grid-cols-3")}>
           {pieceVue(m.photo, "Portrait")}
           {m.role === "joueur" && pieceVue(m.cni_recto, "Carte recto")}
-          {m.role === "joueur" && pieceVue(m.cni_verso, "Carte verso")}
+          {m.role === "joueur" && m.cni_verso && pieceVue(m.cni_verso, "Carte verso")}
         </div>
         {admin && e.statut !== "confirme" && e.statut !== "refuse" && (
           <div className="mt-2 flex flex-wrap gap-1.5">

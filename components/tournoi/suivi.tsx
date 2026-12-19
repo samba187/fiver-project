@@ -156,11 +156,11 @@ export function SuiviDossier({ langue, token, onToken, onAccueil }: {
             </li>
           ))}
           {joueurs.map(m => {
-            const nb = [m.a_photo, m.a_recto, m.a_verso].filter(Boolean).length;
+            const nb = [m.a_photo, m.a_recto].filter(Boolean).length;
             return (
               <li key={m.id} className="flex items-center justify-between gap-2 border-t border-white/5 pt-1.5">
                 <span className="min-w-0 truncate">{m.ordre}. {m.prenom} {m.nom} <span className="text-xs text-white/40" dir="ltr">{(m.date_naissance || "").split("-").reverse().join("/")}</span></span>
-                <span className={cn("flex shrink-0 items-center gap-1 text-xs", nb === 3 ? "text-fiver-green" : "text-amber-300")}><ImageIcon className="h-3.5 w-3.5" /> {nb}/3</span>
+                <span className={cn("flex shrink-0 items-center gap-1 text-xs", nb === 2 ? "text-fiver-green" : "text-amber-300")}><ImageIcon className="h-3.5 w-3.5" /> {nb}/2</span>
               </li>
             );
           })}

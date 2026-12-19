@@ -1,7 +1,7 @@
 "use client";
 
-import { useRef, useState } from "react";
-import { Camera, ImageIcon, Loader2, X, FileText, Check, AlertCircle } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Camera, ImageIcon, Loader2, X, FileText, Check, AlertCircle, RefreshCw, SwitchCamera } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { envoyerPiece, ErreurPiece, dateValide, nouvelId, type Piece, type Textes } from "@/lib/tournoi";
 
@@ -72,11 +72,22 @@ export function ChampPhoto({ label, piece, onChange, doc = false, brouillonId, m
   const galerie = useRef<HTMLInputElement>(null);
   const [envoi, setEnvoi] = useState(false);
   const [erreur, setErreur] = useState("");
+  const [cameraOuverte, setCameraOuverte] = useState(false);
 
   async function choisir(e: React.ChangeEvent<HTMLInputElement>) {
     const f = e.target.files?.[0];
     e.target.value = "";
-    if (!f) return;
+    if (f) await envoyer(f);
+  }
+
+  // Appareil photo DANS la page quand le téléphone le permet : avec l'appli photo du téléphone,
+  // Android ferme parfois la page faute de mémoire et le coach revenait à l'accueil.
+  function prendrePhoto() {
+    if (typeof navigator.mediaDevices?.getUserMedia === "function" && window.isSecureContext) setCameraOuverte(true);
+    else camera.current?.click();
+  }
+
+  async function envoyer(f: File) {
     setErreur(""); setEnvoi(true);
     try {
       onChange(await envoyerPiece(f, brouillonId, { doc, maxMo }));
@@ -111,7 +122,7 @@ export function ChampPhoto({ label, piece, onChange, doc = false, brouillonId, m
         </div>
       ) : (
         <div className="grid grid-cols-2 gap-2">
-          <button type="button" onClick={() => camera.current?.click()} className="flex items-center justify-center gap-2 rounded-lg border-2 border-dashed border-white/15 py-3 text-sm font-semibold text-white/70 active:bg-white/5">
+          <button type="button" onClick={prendrePhoto} data-testid="prendre-photo" className="flex items-center justify-center gap-2 rounded-lg border-2 border-dashed border-white/15 py-3 text-sm font-semibold text-white/70 active:bg-white/5">
             <Camera className="h-5 w-5" /> {t.prendrePhoto}
           </button>
           <button type="button" onClick={() => galerie.current?.click()} className="flex items-center justify-center gap-2 rounded-lg border-2 border-dashed border-white/15 py-3 text-sm font-semibold text-white/70 active:bg-white/5">
@@ -120,6 +131,113 @@ export function ChampPhoto({ label, piece, onChange, doc = false, brouillonId, m
         </div>
       )}
       {erreur && <p className="mt-1.5 flex items-center gap-1 text-xs text-red-300"><AlertCircle className="h-3.5 w-3.5" /> {erreur}</p>}
+      {cameraOuverte && (
+        <CameraPage
+          t={t} doc={doc}
+          onFermer={() => setCameraOuverte(false)}
+          onPhoto={f => { setCameraOuverte(false); envoyer(f); }}
+          onSecours={() => { setCameraOuverte(false); camera.current?.click(); }}
+        />
+      )}
+    </div>
+  );
+}
+
+/** Appareil photo plein écran dans la page (getUserMedia). En cas de refus : bouton vers l'appareil photo du téléphone. */
+function CameraPage({ t, doc, onFermer, onPhoto, onSecours }: {
+  t: Textes; doc: boolean; onFermer: () => void; onPhoto: (f: File) => void; onSecours: () => void;
+}) {
+  const video = useRef<HTMLVideoElement>(null);
+  const flux = useRef<MediaStream | null>(null);
+  const [face, setFace] = useState<"environment" | "user">("environment");
+  const [etat, setEtat] = useState<"ouverture" | "pret" | "erreur">("ouverture");
+  const [cliche, setCliche] = useState<{ url: string; fichier: File } | null>(null);
+
+  const arreter = () => { flux.current?.getTracks().forEach(tr => tr.stop()); flux.current = null; };
+
+  useEffect(() => {
+    let annule = false;
+    setEtat("ouverture");
+    arreter();
+    navigator.mediaDevices.getUserMedia({
+      audio: false,
+      video: { facingMode: { ideal: face }, width: { ideal: 1920 }, height: { ideal: 1440 } },
+    }).then(async s => {
+      if (annule) { s.getTracks().forEach(tr => tr.stop()); return; }
+      flux.current = s;
+      if (video.current) {
+        video.current.srcObject = s;
+        try { await video.current.play(); } catch { /* lecture auto bloquée : l'image s'affiche quand même */ }
+      }
+      setEtat("pret");
+    }).catch(() => { if (!annule) setEtat("erreur"); });
+    return () => { annule = true; arreter(); };
+  }, [face]);
+
+
+  // Pas de défilement derrière
+  useEffect(() => {
+    const avant = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => { document.body.style.overflow = avant; };
+  }, []);
+
+  function declencher() {
+    const v = video.current;
+    if (!v || !v.videoWidth) return;
+    const c = document.createElement("canvas");
+    c.width = v.videoWidth; c.height = v.videoHeight;
+    const ctx = c.getContext("2d");
+    if (!ctx) return;
+    ctx.drawImage(v, 0, 0, c.width, c.height);
+    c.toBlob(b => {
+      if (!b) return;
+      const fichier = new File([b], `photo-${Date.now()}.jpg`, { type: "image/jpeg" });
+      setCliche({ url: URL.createObjectURL(b), fichier });
+    }, "image/jpeg", 0.92);
+  }
+
+  function recommencer() {
+    if (cliche) URL.revokeObjectURL(cliche.url);
+    setCliche(null);
+  }
+
+  return (
+    <div className="fixed inset-0 z-[100] flex flex-col bg-black" role="dialog" aria-modal="true" data-testid="camera-page">
+      <div className="flex items-center justify-between p-3">
+        <button type="button" onClick={() => { arreter(); onFermer(); }} className="rounded-full bg-white/10 p-2 text-white" aria-label={t.cameraAnnuler}><X className="h-5 w-5" /></button>
+        {doc && <p className="px-2 text-center text-xs text-white/70">{t.cameraAideCarte}</p>}
+        {!cliche && etat === "pret"
+          ? <button type="button" onClick={() => setFace(f => (f === "environment" ? "user" : "environment"))} className="rounded-full bg-white/10 p-2 text-white" aria-label={t.cameraRetourner}><SwitchCamera className="h-5 w-5" /></button>
+          : <span className="w-9" />}
+      </div>
+      <div className="relative flex min-h-0 flex-1 items-center justify-center">
+        {/* eslint-disable-next-line jsx-a11y/media-has-caption */}
+        <video ref={video} playsInline muted autoPlay className={cn("max-h-full max-w-full", cliche ? "hidden" : etat !== "pret" && "invisible absolute")} />
+        {cliche && (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={cliche.url} alt="" className="max-h-full max-w-full object-contain" data-testid="camera-cliche" />
+        )}
+        {etat === "ouverture" && !cliche && <p className="flex items-center gap-2 text-sm text-white/70"><Loader2 className="h-5 w-5 animate-spin" /> {t.cameraOuverture}</p>}
+        {etat === "erreur" && (
+          <div className="max-w-xs space-y-4 px-4 text-center">
+            <p className="text-sm text-white/80">{t.cameraImpossible}</p>
+            <button type="button" onClick={onSecours} className="w-full rounded-xl bg-fiver-green py-3 text-sm font-bold text-fiver-black" data-testid="camera-secours">{t.cameraTelephone}</button>
+          </div>
+        )}
+      </div>
+      <div className="p-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
+        {cliche ? (
+          <div className="grid grid-cols-2 gap-3">
+            <button type="button" onClick={recommencer} className="flex items-center justify-center gap-2 rounded-xl border border-white/20 py-3.5 text-sm font-semibold text-white"><RefreshCw className="h-4 w-4" /> {t.cameraRecommencer}</button>
+            <button type="button" onClick={() => { arreter(); onPhoto(cliche.fichier); }} className="flex items-center justify-center gap-2 rounded-xl bg-fiver-green py-3.5 text-sm font-bold text-fiver-black" data-testid="camera-utiliser"><Check className="h-4 w-4" /> {t.cameraUtiliser}</button>
+          </div>
+        ) : etat === "pret" ? (
+          <div className="flex justify-center">
+            <button type="button" onClick={declencher} aria-label={t.cameraPrendre} data-testid="camera-declencher" className="h-[72px] w-[72px] rounded-full border-4 border-white bg-white/20 active:bg-white/60" />
+          </div>
+        ) : null}
+      </div>
     </div>
   );
 }
@@ -141,7 +259,6 @@ export function manquesJoueur(j: JoueurSaisie, t: Textes, anneeMin: number, anne
   if (!j.date) manque.push(t.dateNaissance);
   if (!j.photo) manque.push(t.portrait);
   if (!j.recto) manque.push(t.recto);
-  if (!j.verso) manque.push(t.verso);
   if (manque.length) return t.remplirChamp(manque.join(", "));
   const d = dateValide(j.date, anneeMin, anneeMax);
   if (d === "date") return t.dateInvalide;
@@ -164,7 +281,6 @@ export function FormJoueur({ joueur, onChange, titre, t, brouillonId, maxMo, ann
       <ChampDate label={t.dateNaissance} valeur={joueur.date} onChange={v => maj({ date: v })} anneeMin={anneeMin} anneeMax={anneeMax} t={t} testId="joueur-date" />
       <ChampPhoto label={t.portrait} piece={joueur.photo} onChange={p => maj({ photo: p })} brouillonId={brouillonId} maxMo={maxMo} t={t} testId="joueur-photo" />
       <ChampPhoto label={t.recto} piece={joueur.recto} onChange={p => maj({ recto: p })} doc brouillonId={brouillonId} maxMo={maxMo} t={t} testId="joueur-recto" />
-      <ChampPhoto label={t.verso} piece={joueur.verso} onChange={p => maj({ verso: p })} doc brouillonId={brouillonId} maxMo={maxMo} t={t} testId="joueur-verso" />
     </div>
   );
 }
