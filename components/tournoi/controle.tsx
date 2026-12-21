@@ -1,10 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ScanLine, Camera, CameraOff, CheckCircle2, XCircle, AlertTriangle, Search, ChevronDown } from "lucide-react";
+import { ScanLine, Camera, CameraOff, CheckCircle2, XCircle, AlertTriangle, Search, ChevronDown, ImagePlus } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { supabase } from "@/lib/supabase";
 import { liensPieces, type Equipe, type Membre } from "@/lib/tournoi-staff";
+import { EditionMembre } from "./edition-membre";
 
 // Jour J : scan du QR code de la licence / du badge, ou liste à cocher en secours.
 
@@ -13,7 +14,7 @@ interface ResultatScan {
   photo?: string | null; equipe?: string; ref?: string; statut?: string; deja_present_at?: string | null;
 }
 
-export function ControleEntree({ equipes, onRecharger }: { equipes: Equipe[]; onRecharger: () => Promise<void> }) {
+export function ControleEntree({ equipes, admin = false, onRecharger }: { equipes: Equipe[]; admin?: boolean; onRecharger: () => Promise<void> }) {
   const confirmees = useMemo(() => equipes.filter(e => e.statut === "confirme").sort((a, b) => a.nom.localeCompare(b.nom)), [equipes]);
   const total = confirmees.reduce((n, e) => n + e.tournoi_members.length, 0);
   const presents = confirmees.reduce((n, e) => n + e.tournoi_members.filter(m => m.present).length, 0);
@@ -24,6 +25,9 @@ export function ControleEntree({ equipes, onRecharger }: { equipes: Equipe[]; on
   const [manuel, setManuel] = useState("");
   const [q, setQ] = useState("");
   const [ouverte, setOuverte] = useState<string | null>(null);
+  // Admin : changer / recadrer la photo d'une licence sur place
+  const [photoDe, setPhotoDe] = useState<Membre | null>(null);
+  const membreParId = useMemo(() => new Map(equipes.flatMap(e => e.tournoi_members.map(m => [m.id, m] as const))), [equipes]);
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const stopRef = useRef<(() => void) | null>(null);
@@ -138,6 +142,11 @@ export function ControleEntree({ equipes, onRecharger }: { equipes: Equipe[]; on
                 <p className="font-semibold text-white">{resultat.prenom} {resultat.nom}</p>
                 <p className="text-sm text-white/60">{resultat.role === "joueur" ? `Joueur ${resultat.ordre}` : resultat.role === "responsable" ? "Responsable" : "Adjoint"} · {resultat.equipe} ({resultat.ref})</p>
                 {resultat.deja_present_at && <p className="text-xs text-amber-200">Scanné à {new Date(resultat.deja_present_at).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })} — vérifiez que c&apos;est bien la même personne (photo).</p>}
+                {admin && resultat.membre_id && membreParId.get(resultat.membre_id) && (
+                  <button onClick={() => setPhotoDe(membreParId.get(resultat.membre_id!)!)} className="mt-1.5 flex items-center gap-1 rounded-lg bg-white/10 px-2.5 py-1.5 text-xs font-semibold text-white/80" data-testid="scan-changer-photo">
+                    <ImagePlus className="h-3.5 w-3.5" /> Changer / recadrer la photo
+                  </button>
+                )}
               </>
             ) : <p className="flex items-center gap-2 text-lg font-bold text-red-200"><AlertTriangle className="h-5 w-5" /> Licence inconnue</p>}
           </div>
@@ -171,6 +180,11 @@ export function ControleEntree({ equipes, onRecharger }: { equipes: Equipe[]; on
                           <input type="checkbox" checked={m.present} onChange={ev => cocher(m, ev.target.checked)} className="h-5 w-5 accent-[var(--fiver-green)]" data-testid="presence" />
                           <span className="flex-1 text-white/85">{m.role === "joueur" ? `${m.ordre}.` : m.role === "responsable" ? "Resp." : "Adj."} {m.prenom} {m.nom}</span>
                           {m.present_at && <span className="text-[11px] text-white/35">{new Date(m.present_at).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}</span>}
+                          {admin && (
+                            <button type="button" onClick={ev => { ev.preventDefault(); setPhotoDe(m); }} aria-label="Photo de la licence" title="Changer / recadrer la photo" className="rounded-lg bg-white/5 p-1.5 text-white/60" data-testid="liste-changer-photo">
+                              <ImagePlus className="h-4 w-4" />
+                            </button>
+                          )}
                         </label>
                       </li>
                     ))}
@@ -181,6 +195,22 @@ export function ControleEntree({ equipes, onRecharger }: { equipes: Equipe[]; on
           })}
         </div>
       </div>
+      {photoDe && (
+        <EditionMembre
+          membre={photoDe} photoSeule onFermer={() => setPhotoDe(null)}
+          onFait={async () => {
+            const id = photoDe.id;
+            setPhotoDe(null);
+            await onRecharger();
+            // Le résultat du scan affiche la nouvelle photo
+            if (resultat?.membre_id === id) {
+              const { data } = await supabase.from("tournoi_members").select("photo").eq("id", id).maybeSingle();
+              const ph = (data as { photo: string | null } | null)?.photo;
+              if (ph) { setResultat(r => (r ? { ...r, photo: ph } : r)); liensPieces([ph]).then(l => setPhotoRes(l[ph] || null)); }
+            }
+          }}
+        />
+      )}
     </div>
   );
 }

@@ -1,9 +1,10 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Camera, ImageIcon, Loader2, X, FileText, Check, AlertCircle, RefreshCw, SwitchCamera } from "lucide-react";
+import { Camera, ImageIcon, Loader2, X, FileText, Check, AlertCircle, RefreshCw, SwitchCamera, Crop } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { envoyerPiece, ErreurPiece, dateValide, nouvelId, type Piece, type Textes } from "@/lib/tournoi";
+import { Recadreur, RATIO_PORTRAIT } from "./recadrage";
 
 // Champs du formulaire du tournoi (page coach) : photo envoyée tout de suite, texte, date en 3 listes.
 
@@ -63,21 +64,53 @@ export function ChampDate({ label, valeur, onChange, anneeMin, anneeMax, t, test
   );
 }
 
-/** Photo : appareil photo ou galerie. Envoyée dans le stockage privé dès qu'elle est choisie. */
-export function ChampPhoto({ label, piece, onChange, doc = false, brouillonId, maxMo, t, obligatoire = true, facultatif, testId, compact }: {
+// Photo d'origine (avant recadrage) de chaque photo envoyée pendant la visite : « Recadrer » repart de la photo entière.
+const originaux = new Map<string, Blob>();
+const estPdf = (f: Blob & { name?: string }) => f.type === "application/pdf" || /\.pdf$/i.test(f.name || "");
+
+/**
+ * Photo : appareil photo ou galerie. Envoyée dans le stockage privé dès qu'elle est choisie.
+ * recadrage = proportions du cadre (portrait des licences par défaut) : la photo passe par l'écran de recadrage avant l'envoi.
+ * chargerOriginal : pour recadrer une photo déjà en ligne (espace staff, qui peut la relire).
+ */
+export function ChampPhoto({ label, piece, onChange, doc = false, brouillonId, maxMo, t, obligatoire = true, facultatif, testId, compact, recadrage, chargerOriginal, sansSupprimer }: {
   label: string; piece: Piece | null; onChange: (p: Piece | null) => void; doc?: boolean; brouillonId: string;
   maxMo: number; t: Textes; obligatoire?: boolean; facultatif?: boolean; testId?: string; compact?: boolean;
+  recadrage?: number; chargerOriginal?: (path: string) => Promise<Blob | null>; sansSupprimer?: boolean;
 }) {
   const camera = useRef<HTMLInputElement>(null);
   const galerie = useRef<HTMLInputElement>(null);
   const [envoi, setEnvoi] = useState(false);
   const [erreur, setErreur] = useState("");
   const [cameraOuverte, setCameraOuverte] = useState(false);
+  const [aRecadrer, setARecadrer] = useState<Blob | null>(null);
+  const [chargement, setChargement] = useState(false);
 
   async function choisir(e: React.ChangeEvent<HTMLInputElement>) {
     const f = e.target.files?.[0];
     e.target.value = "";
-    if (f) await envoyer(f);
+    if (f) recevoir(f);
+  }
+
+  // Nouvelle photo : d'abord le recadrage si demandé (pas pour un PDF)
+  function recevoir(f: File) {
+    setErreur("");
+    if (recadrage && !estPdf(f)) setARecadrer(f);
+    else envoyer(f);
+  }
+
+  const peutRecadrer = !!recadrage && !!piece && !piece.pdf && (originaux.has(piece.path) || !!chargerOriginal);
+  async function recadrerActuelle() {
+    if (!piece) return;
+    const o = originaux.get(piece.path);
+    if (o) { setARecadrer(o); return; }
+    if (!chargerOriginal) return;
+    setChargement(true); setErreur("");
+    try {
+      const b = await chargerOriginal(piece.path);
+      if (b) setARecadrer(b); else setErreur(t.erreurs.ENVOI);
+    } catch { setErreur(t.erreurs.ENVOI); }
+    setChargement(false);
   }
 
   // Appareil photo DANS la page quand le téléphone le permet : avec l'appli photo du téléphone,
@@ -87,10 +120,12 @@ export function ChampPhoto({ label, piece, onChange, doc = false, brouillonId, m
     else camera.current?.click();
   }
 
-  async function envoyer(f: File) {
+  async function envoyer(f: File, original?: Blob) {
     setErreur(""); setEnvoi(true);
     try {
-      onChange(await envoyerPiece(f, brouillonId, { doc, maxMo }));
+      const p = await envoyerPiece(f, brouillonId, { doc, maxMo });
+      if (original) originaux.set(p.path, original);
+      onChange(p);
     } catch (err) {
       const code = err instanceof ErreurPiece ? err.message : "ENVOI";
       setErreur(code === "TROP_LOURD" ? `${t.erreurs.TROP_LOURD} (max ${maxMo} Mo)` : (t.erreurs[code] || t.erreurs.ENVOI));
@@ -109,16 +144,26 @@ export function ChampPhoto({ label, piece, onChange, doc = false, brouillonId, m
           <Loader2 className="h-4 w-4 animate-spin" /> {t.envoiEnCours}
         </div>
       ) : piece ? (
-        <div className="flex items-center gap-3 rounded-lg border border-fiver-green/30 bg-fiver-green/5 p-2">
-          {piece.apercu ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img src={piece.apercu} alt="" className={cn("shrink-0 rounded-md object-cover bg-black", compact ? "h-12 w-12" : "h-16 w-16")} />
-          ) : (
-            <div className={cn("flex shrink-0 items-center justify-center rounded-md bg-white/10", compact ? "h-12 w-12" : "h-16 w-16")}><FileText className="h-6 w-6 text-white/60" /></div>
-          )}
-          <p className="flex flex-1 items-center gap-1 text-sm text-fiver-green"><Check className="h-4 w-4" /> {piece.pdf ? t.pdf : t.photoRecue}</p>
-          <button type="button" onClick={() => galerie.current?.click()} className="rounded-lg bg-white/10 px-2.5 py-1.5 text-xs font-semibold text-white/80">{t.changer}</button>
-          <button type="button" aria-label={t.supprimer} onClick={() => onChange(null)} className="rounded-full p-1.5 text-white/50 hover:bg-white/10"><X className="h-4 w-4" /></button>
+        <div className="rounded-lg border border-fiver-green/30 bg-fiver-green/5 p-2">
+          <div className="flex items-center gap-3">
+            {piece.apercu ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={piece.apercu} alt="" className={cn("shrink-0 rounded-md object-cover bg-black", compact ? "h-12 w-12" : "h-16 w-16", recadrage && recadrage < 1 && (compact ? "w-[2.36rem]" : "w-[3.14rem]"))} />
+            ) : (
+              <div className={cn("flex shrink-0 items-center justify-center rounded-md bg-white/10", compact ? "h-12 w-12" : "h-16 w-16")}><FileText className="h-6 w-6 text-white/60" /></div>
+            )}
+            <p className="flex min-w-0 flex-1 items-center gap-1 text-sm text-fiver-green"><Check className="h-4 w-4 shrink-0" /> {piece.pdf ? t.pdf : t.photoRecue}</p>
+            {!sansSupprimer && <button type="button" aria-label={t.supprimer} onClick={() => onChange(null)} className="rounded-full p-1.5 text-white/50 hover:bg-white/10"><X className="h-4 w-4" /></button>}
+          </div>
+          <div className="mt-2 flex flex-wrap gap-1.5">
+            {peutRecadrer && (
+              <button type="button" onClick={recadrerActuelle} disabled={chargement} className="flex items-center gap-1 rounded-lg bg-fiver-green/15 px-2.5 py-1.5 text-xs font-semibold text-fiver-green" data-testid="recadrer">
+                {chargement ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Crop className="h-3.5 w-3.5" />} {t.recadrer}
+              </button>
+            )}
+            <button type="button" onClick={prendrePhoto} className="flex items-center gap-1 rounded-lg bg-white/10 px-2.5 py-1.5 text-xs font-semibold text-white/80" data-testid="reprendre-photo"><Camera className="h-3.5 w-3.5" /> {t.prendrePhoto}</button>
+            <button type="button" onClick={() => galerie.current?.click()} className="flex items-center gap-1 rounded-lg bg-white/10 px-2.5 py-1.5 text-xs font-semibold text-white/80"><ImageIcon className="h-3.5 w-3.5" /> {t.galerie}</button>
+          </div>
         </div>
       ) : (
         <div className="grid grid-cols-2 gap-2">
@@ -135,8 +180,16 @@ export function ChampPhoto({ label, piece, onChange, doc = false, brouillonId, m
         <CameraPage
           t={t} doc={doc}
           onFermer={() => setCameraOuverte(false)}
-          onPhoto={f => { setCameraOuverte(false); envoyer(f); }}
+          onPhoto={f => { setCameraOuverte(false); recevoir(f); }}
           onSecours={() => { setCameraOuverte(false); camera.current?.click(); }}
+        />
+      )}
+      {aRecadrer && (
+        <Recadreur
+          fichier={aRecadrer} ratio={recadrage} t={t}
+          onAnnuler={() => setARecadrer(null)}
+          onIllisible={() => { const o = aRecadrer; setARecadrer(null); if (o instanceof File) envoyer(o); else setErreur(t.erreurs.FORMAT_PHOTO || t.erreurs.ENVOI); }}
+          onValider={f => { const o = aRecadrer; setARecadrer(null); envoyer(f, o); }}
         />
       )}
     </div>
@@ -279,7 +332,7 @@ export function FormJoueur({ joueur, onChange, titre, t, brouillonId, maxMo, ann
         <ChampTexte label={t.prenom} valeur={joueur.prenom} onChange={v => maj({ prenom: v })} obligatoire testId="joueur-prenom" />
       </div>
       <ChampDate label={t.dateNaissance} valeur={joueur.date} onChange={v => maj({ date: v })} anneeMin={anneeMin} anneeMax={anneeMax} t={t} testId="joueur-date" />
-      <ChampPhoto label={t.portrait} piece={joueur.photo} onChange={p => maj({ photo: p })} brouillonId={brouillonId} maxMo={maxMo} t={t} testId="joueur-photo" />
+      <ChampPhoto label={t.portrait} piece={joueur.photo} onChange={p => maj({ photo: p })} brouillonId={brouillonId} maxMo={maxMo} t={t} testId="joueur-photo" recadrage={RATIO_PORTRAIT} />
       <ChampPhoto label={t.recto} piece={joueur.recto} onChange={p => maj({ recto: p })} doc brouillonId={brouillonId} maxMo={maxMo} t={t} testId="joueur-recto" />
     </div>
   );

@@ -15,6 +15,7 @@ import {
 import {
   ChampTexte, ChampPhoto, FormJoueur, Etiquette, joueurVide, manquesJoueur, joueurPourServeur, type JoueurSaisie,
 } from "./champs";
+import { RATIO_CARRE, RATIO_PORTRAIT } from "./recadrage";
 import { SuiviDossier } from "./suivi";
 
 const CLE_BROUILLON = "fiveur-tournoi-u13-brouillon";
@@ -381,7 +382,7 @@ function Formulaire({ b, setB, infos, langue, onEnvoye, onHaut, onQuitter }: {
           <>
             <p className="font-heading text-xl font-bold uppercase">{t.equipe}</p>
             <ChampTexte label={t.nomEquipe} valeur={b.nom} onChange={v => maj({ nom: v })} obligatoire testId="equipe-nom" />
-            <ChampPhoto label={t.logo} piece={b.logo} onChange={p => maj({ logo: p })} facultatif brouillonId={b.id} maxMo={maxMo} t={t} testId="equipe-logo" />
+            <ChampPhoto label={t.logo} piece={b.logo} onChange={p => maj({ logo: p })} facultatif brouillonId={b.id} maxMo={maxMo} t={t} testId="equipe-logo" recadrage={RATIO_CARRE} />
           </>
         )}
 
@@ -393,7 +394,7 @@ function Formulaire({ b, setB, infos, langue, onEnvoye, onHaut, onQuitter }: {
               <ChampTexte label={t.prenom} valeur={b.resp.prenom} onChange={v => maj({ resp: { ...b.resp, prenom: v } })} obligatoire testId="resp-prenom" />
             </div>
             <ChampTexte label={t.telephone} type="tel" ltr valeur={b.resp.telephone} onChange={v => maj({ resp: { ...b.resp, telephone: v } })} obligatoire placeholder="48 00 00 00" aide={t.telAide} testId="resp-tel" maxLength={20} />
-            <ChampPhoto label={t.photo} piece={b.resp.photo} onChange={p => maj({ resp: { ...b.resp, photo: p } })} brouillonId={b.id} maxMo={maxMo} t={t} testId="resp-photo" />
+            <ChampPhoto label={t.photo} piece={b.resp.photo} onChange={p => maj({ resp: { ...b.resp, photo: p } })} brouillonId={b.id} maxMo={maxMo} t={t} testId="resp-photo" recadrage={RATIO_PORTRAIT} />
 
             <label className="flex items-center gap-3 rounded-lg border border-white/10 bg-white/5 px-3 py-3">
               <input type="checkbox" checked={b.avecAdjoint} onChange={e => maj({ avecAdjoint: e.target.checked })} className="h-5 w-5 accent-[var(--fiver-green)]" data-testid="avec-adjoint" />
@@ -406,7 +407,7 @@ function Formulaire({ b, setB, infos, langue, onEnvoye, onHaut, onQuitter }: {
                   <ChampTexte label={t.nom} valeur={b.adj.nom} onChange={v => maj({ adj: { ...b.adj, nom: v } })} obligatoire testId="adj-nom" />
                   <ChampTexte label={t.prenom} valeur={b.adj.prenom} onChange={v => maj({ adj: { ...b.adj, prenom: v } })} obligatoire testId="adj-prenom" />
                 </div>
-                <ChampPhoto label={t.photo} piece={b.adj.photo} onChange={p => maj({ adj: { ...b.adj, photo: p } })} brouillonId={b.id} maxMo={maxMo} t={t} testId="adj-photo" />
+                <ChampPhoto label={t.photo} piece={b.adj.photo} onChange={p => maj({ adj: { ...b.adj, photo: p } })} brouillonId={b.id} maxMo={maxMo} t={t} testId="adj-photo" recadrage={RATIO_PORTRAIT} />
               </div>
             )}
           </>

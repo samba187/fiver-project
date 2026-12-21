@@ -65,6 +65,14 @@ export async function liensPieces(paths: (string | null | undefined)[]): Promise
   return out;
 }
 
+/** Relit une pièce privée (pour la recadrer). Espace staff uniquement. */
+export async function telechargerPiece(path: string): Promise<Blob | null> {
+  const l = await liensPieces([path]);
+  if (!l[path]) return null;
+  const r = await fetch(l[path]);
+  return r.ok ? await r.blob() : null;
+}
+
 /** Enfants présents dans plusieurs équipes (même nom + prénom + date) : alerte pour l'admin. */
 export function doublonsEntreEquipes(equipes: Equipe[]): Map<string, { equipe: string; ref: string; teamId: string }[]> {
   const parCle = new Map<string, { equipe: string; ref: string; teamId: string }[]>();

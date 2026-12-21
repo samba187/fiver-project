@@ -9,7 +9,7 @@ import {
 import { cn } from "@/lib/utils";
 import { supabase } from "@/lib/supabase";
 import { fonctionAbsente, monAccesStaff } from "@/lib/acces-staff";
-import { envoyerPiece, nouvelId, telLisible, lienWhatsApp, dateValide, type ChampCorrection, type StatutDossier } from "@/lib/tournoi";
+import { telLisible, lienWhatsApp, dateValide, type ChampCorrection, type StatutDossier } from "@/lib/tournoi";
 import {
   chargerTournoi, liensPieces, doublonsEntreEquipes, erreurAdmin, LIBELLES_STATUT, COULEURS_STATUT,
   LIBELLES_PAIEMENT, COULEURS_PAIEMENT, etatPushStaff, activerPushStaff, desactiverPushStaff, exportCsv, telecharger,
@@ -19,6 +19,7 @@ import { cleEnfant } from "@/lib/tournoi";
 import { Licences } from "./licences";
 import { ControleEntree } from "./controle";
 import { ReglagesTournoi } from "./reglages";
+import { EditionMembre } from "./edition-membre";
 
 type Onglet = "dossiers" | "licences" | "entree" | "reglages";
 type Filtre = "tous" | "a_traiter" | "paiement" | "a_corriger" | "confirme" | "attente" | "refuse";
@@ -136,7 +137,7 @@ function EspaceTournoi({ admin }: { admin: boolean }) {
 
           {onglet === "dossiers" && <ListeDossiers equipes={equipes} onOuvrir={setOuverte} chargement={chargement} />}
           {onglet === "licences" && <Licences equipes={equipes} reglages={reglages} admin={admin} onRecharger={charger} />}
-          {onglet === "entree" && <ControleEntree equipes={equipes} onRecharger={charger} />}
+          {onglet === "entree" && <ControleEntree equipes={equipes} admin={admin} onRecharger={charger} />}
           {onglet === "reglages" && admin && reglages && <ReglagesTournoi reglages={reglages} equipes={equipes} onRecharger={charger} />}
         </>
       )}
@@ -602,58 +603,6 @@ function AjoutCorrection({ membre, paiementOk, onAnnuler, onAjouter }: {
           <button onClick={onAnnuler} className="rounded-lg border border-white/15 px-4 py-2 text-sm text-white/70">Annuler</button>
           <button disabled={!msg.trim()} onClick={() => onAjouter({ membre_id: membre?.id ?? null, champ, message: msg.trim() })} data-testid="ajouter-correction"
             className="flex-1 rounded-lg bg-amber-400 py-2 text-sm font-bold text-black disabled:opacity-40">Ajouter à la liste</button>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function EditionMembre({ membre, onFermer, onFait }: { membre: Membre; onFermer: () => void; onFait: () => void }) {
-  const [nom, setNom] = useState(membre.nom);
-  const [prenom, setPrenom] = useState(membre.prenom);
-  const [date, setDate] = useState(membre.date_naissance || "");
-  const [photo, setPhoto] = useState<string | null>(null);
-  const [envoi, setEnvoi] = useState(false);
-  const [erreur, setErreur] = useState("");
-  const brouillon = useMemo(() => nouvelId(), []);
-  async function choisir(ev: React.ChangeEvent<HTMLInputElement>) {
-    const f = ev.target.files?.[0]; ev.target.value = "";
-    if (!f) return;
-    setEnvoi(true); setErreur("");
-    try { setPhoto((await envoyerPiece(f, brouillon, { doc: false, maxMo: 5 })).path); } catch { setErreur("Envoi de la photo impossible."); }
-    setEnvoi(false);
-  }
-  async function enregistrer() {
-    setEnvoi(true); setErreur("");
-    const p: Record<string, string> = {};
-    if (nom.trim() !== membre.nom) p.nom = nom;
-    if (prenom.trim() !== membre.prenom) p.prenom = prenom;
-    if (membre.role === "joueur" && date !== (membre.date_naissance || "")) p.date_naissance = date;
-    if (photo) p.photo = photo;
-    const { error } = await supabase.rpc("tournoi_admin_membre", { p_membre: membre.id, p });
-    setEnvoi(false);
-    if (error) { setErreur(erreurAdmin(error.message)); return; }
-    onFait();
-  }
-  const inp = "w-full rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-sm text-white focus:border-fiver-green focus:outline-none";
-  return (
-    <div className="fixed inset-0 z-[60] flex items-end justify-center bg-black/70 sm:items-center" onClick={ev => { ev.stopPropagation(); onFermer(); }}>
-      <div className="w-full max-w-md space-y-3 rounded-t-2xl bg-[#1a1a1a] p-4 sm:rounded-2xl" onClick={ev => ev.stopPropagation()}>
-        <p className="font-semibold text-white">Modifier — {membre.prenom} {membre.nom}</p>
-        <div className="grid grid-cols-2 gap-2">
-          <label className="text-xs text-white/50">Nom<input value={nom} onChange={ev => setNom(ev.target.value)} className={inp} /></label>
-          <label className="text-xs text-white/50">Prénom<input value={prenom} onChange={ev => setPrenom(ev.target.value)} className={inp} /></label>
-        </div>
-        {membre.role === "joueur" && <label className="block text-xs text-white/50">Date de naissance<input type="date" value={date} onChange={ev => setDate(ev.target.value)} className={inp} /></label>}
-        <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-dashed border-white/15 px-3 py-2 text-sm text-white/70">
-          <input type="file" accept="image/*" className="hidden" onChange={choisir} />
-          {envoi ? <Loader2 className="h-4 w-4 animate-spin" /> : photo ? <Check className="h-4 w-4 text-fiver-green" /> : <Pencil className="h-4 w-4" />}
-          {photo ? "Nouveau portrait prêt" : "Remplacer le portrait (licence)"}
-        </label>
-        {erreur && <p className="text-sm text-red-300">{erreur}</p>}
-        <div className="flex gap-2">
-          <button onClick={onFermer} className="rounded-lg border border-white/15 px-4 py-2 text-sm text-white/70">Annuler</button>
-          <button onClick={enregistrer} disabled={envoi} className="flex-1 rounded-lg bg-fiver-green py-2 text-sm font-bold text-fiver-black disabled:opacity-50">Enregistrer</button>
         </div>
       </div>
     </div>

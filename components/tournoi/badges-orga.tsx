@@ -5,8 +5,9 @@ import { Loader2, Pencil, Plus, Trash2, UserRound, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { supabase } from "@/lib/supabase";
 import { TEXTES, nouvelId, type Piece } from "@/lib/tournoi";
-import { FONCTIONS_ORGA, erreurAdmin, type BadgeOrga } from "@/lib/tournoi-staff";
+import { FONCTIONS_ORGA, erreurAdmin, telechargerPiece, type BadgeOrga } from "@/lib/tournoi-staff";
 import { ChampPhoto } from "./champs";
+import { RATIO_PORTRAIT } from "./recadrage";
 
 // Badges de l'organisation (gérants, arbitres, staff…) : saisis par l'admin, imprimés avec les licences.
 
@@ -85,7 +86,7 @@ export function GestionBadges({ badges, liens, onRecharger }: { badges: BadgeOrg
             </label>
           )}
           <div className="sm:col-span-2">
-            <ChampPhoto label="Photo (facultatif)" piece={f.photo} onChange={p => setF({ ...f, photo: p })} brouillonId={brouillonId} maxMo={5} t={t} obligatoire={false} compact testId="badge-photo" />
+            <ChampPhoto label="Photo (facultatif)" piece={f.photo} onChange={p => setF({ ...f, photo: p })} brouillonId={brouillonId} maxMo={5} t={t} obligatoire={false} compact testId="badge-photo" recadrage={RATIO_PORTRAIT} chargerOriginal={telechargerPiece} />
           </div>
           {msg && <p className="text-xs text-red-300 sm:col-span-2" data-testid="badge-msg">{msg}</p>}
           <div className="flex gap-2 sm:col-span-2">

@@ -12,6 +12,7 @@ import {
   type Langue, type DossierVue, type Piece, type Correction, type StatutDossier,
 } from "@/lib/tournoi";
 import { ChampTexte, ChampPhoto, ChampDate, FormJoueur, Etiquette, joueurVide, manquesJoueur, joueurPourServeur, type JoueurSaisie } from "./champs";
+import { RATIO_CARRE, RATIO_PORTRAIT } from "./recadrage";
 
 const CLE_DOSSIERS = "fiveur-tournoi-u13-dossiers";
 
@@ -262,7 +263,7 @@ function Corrections({ d, langue, brouillonId, token, onFait }: { d: DossierVue;
           <div key={c.id} className="space-y-2 rounded-xl border border-white/10 bg-black/20 p-3" data-testid={`correction-${i}`}>
             <p className="text-sm"><span className="font-semibold text-amber-200">{t.champs[c.champ]}{libelleMembre(c) && ` — ${libelleMembre(c)}`}</span></p>
             <p className="rounded-lg bg-white/5 px-3 py-2 text-sm text-white/85">« {c.message} »</p>
-            {(c.champ === "photo" || c.champ === "logo") && <ChampPhoto label={t.champs[c.champ]} piece={v as Piece | null} onChange={set} brouillonId={brouillonId} maxMo={d.infos.taille_max_mo} t={t} testId={`rep-${i}`} />}
+            {(c.champ === "photo" || c.champ === "logo") && <ChampPhoto label={t.champs[c.champ]} piece={v as Piece | null} onChange={set} brouillonId={brouillonId} maxMo={d.infos.taille_max_mo} t={t} testId={`rep-${i}`} recadrage={c.champ === "logo" ? RATIO_CARRE : RATIO_PORTRAIT} />}
             {(c.champ === "cni_recto" || c.champ === "cni_verso") && <ChampPhoto label={t.champs[c.champ]} piece={v as Piece | null} onChange={set} doc brouillonId={brouillonId} maxMo={d.infos.taille_max_mo} t={t} testId={`rep-${i}`} />}
             {(c.champ === "nom" || c.champ === "prenom" || c.champ === "nom_equipe") && <ChampTexte label={t.champs[c.champ]} valeur={(v as string) || ""} onChange={set} obligatoire testId={`rep-${i}`} />}
             {c.champ === "date_naissance" && <ChampDate label={t.dateNaissance} valeur={(v as string) || ""} onChange={set} anneeMin={d.infos.annee_min} anneeMax={d.infos.annee_max} t={t} testId={`rep-${i}`} />}
