@@ -65,6 +65,14 @@ export function EditionMembre({ membre, onFermer, onFait, photoSeule = false }: 
             {membre.role === "joueur" && <label className="block text-xs text-white/50">Date de naissance<input type="date" value={date} onChange={ev => setDate(ev.target.value)} className={inp} /></label>}
           </>
         )}
+        {photoSeule && (
+          <div className="flex justify-center">
+            {piece?.apercu
+              // eslint-disable-next-line @next/next/no-img-element
+              ? <img src={piece.apercu} alt="" className="h-44 rounded-lg bg-black object-cover" style={{ aspectRatio: "22 / 28" }} data-testid="edition-apercu" />
+              : <div className="flex h-44 items-center justify-center rounded-lg border border-dashed border-white/15 text-xs text-white/40" style={{ aspectRatio: "22 / 28" }}>{membre.photo ? <Loader2 className="h-5 w-5 animate-spin" /> : "Pas de photo"}</div>}
+          </div>
+        )}
         <ChampPhoto
           label="Portrait (licence)" piece={piece} onChange={p => p && setPiece(p)} brouillonId={brouillon} maxMo={5} t={t}
           obligatoire={false} recadrage={RATIO_PORTRAIT} chargerOriginal={telechargerPiece} sansSupprimer testId="edition-photo"

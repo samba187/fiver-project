@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Trophy, RefreshCw, Search, Loader2, X, Check, AlertTriangle, Phone, MessageCircle, Copy, FileText, Eye,
-  CheckCircle2, XCircle, Wrench, Hourglass, RotateCcw, Trash2, Pencil, Send, Plus, IdCard, ScanLine, Settings,
+  CheckCircle2, XCircle, Wrench, Hourglass, RotateCcw, Trash2, Pencil, Send, Plus, IdCard, ScanLine, Settings, Crop,
   Users, Wallet, ChevronDown, Bell, BellOff, Download, Lock,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -271,6 +271,7 @@ function FicheEquipe({ equipe: e, equipes, reglages, admin, onFermer, onRecharge
   const [ajout, setAjout] = useState<{ membre: Membre | null } | null>(null);
   const [zoom, setZoom] = useState<string | null>(null);
   const [edition, setEdition] = useState<Membre | null>(null);
+  const [photoDe, setPhotoDe] = useState<Membre | null>(null);
   const [journal, setJournal] = useState(false);
   // Cases « vérifié » : affichage immédiat, la base suit
   const [verifs, setVerifs] = useState<Record<string, boolean>>({});
@@ -363,6 +364,26 @@ function FicheEquipe({ equipe: e, equipes, reglages, admin, onFermer, onRecharge
     );
   };
 
+  // Admin : un clic sur le portrait ouvre directement recadrer / reprendre / galerie
+  const portraitAdmin = (m: Membre) => {
+    const url = m.photo ? liens[m.photo] : null;
+    return (
+      <div className="text-center">
+        <button onClick={() => setPhotoDe(m)} className="group relative block w-full" title="Recadrer ou changer la photo" data-testid="portrait-admin">
+          {m.photo && url ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={url} alt="Portrait" className="h-24 w-full rounded-lg bg-black object-cover" />
+          ) : m.photo ? <div className="h-24 w-full animate-pulse rounded-lg bg-white/5" />
+            : <div className="flex h-24 w-full items-center justify-center rounded-lg border border-dashed border-red-400/40 text-[11px] text-red-300">manquant</div>}
+          <span className="absolute bottom-1 right-1 flex items-center gap-1 rounded-md bg-black/75 px-1.5 py-1 text-[10px] font-semibold text-white group-hover:bg-fiver-green group-hover:text-fiver-black">
+            <Crop className="h-3 w-3" /> Modifier
+          </span>
+        </button>
+        <p className="mt-1 text-[10px] uppercase tracking-wide text-white/40">Portrait</p>
+      </div>
+    );
+  };
+
   const blocMembre = (m: Membre) => {
     const d = m.role === "joueur" && reglages ? dateValide(m.date_naissance || "", reglages.annee_min, reglages.annee_max) : "ok";
     const autres = m.role === "joueur" ? (doublons.get(cleEnfant(m.nom, m.prenom, m.date_naissance)) || []).filter(x => x.teamId !== e.id) : [];
@@ -390,7 +411,7 @@ function FicheEquipe({ equipe: e, equipes, reglages, admin, onFermer, onRecharge
           </p>
         )}
         <div className={cn("grid gap-2", m.role === "joueur" ? "grid-cols-3" : "grid-cols-3")}>
-          {pieceVue(m.photo, "Portrait")}
+          {admin ? portraitAdmin(m) : pieceVue(m.photo, "Portrait")}
           {m.role === "joueur" && pieceVue(m.cni_recto, "Carte recto")}
           {m.role === "joueur" && m.cni_verso && pieceVue(m.cni_verso, "Carte verso")}
         </div>
@@ -574,6 +595,7 @@ function FicheEquipe({ equipe: e, equipes, reglages, admin, onFermer, onRecharge
         <AjoutCorrection membre={ajout.membre} paiementOk={e.paiement_statut === "ok"} onAnnuler={() => setAjout(null)}
           onAjouter={c => { setPanier([...panier, c]); setAjout(null); }} />
       )}
+      {photoDe && <EditionMembre membre={photoDe} photoSeule onFermer={() => setPhotoDe(null)} onFait={async () => { setPhotoDe(null); await onRecharger(); setMessage({ ok: true, texte: "Photo de la licence mise à jour." }); }} />}
       {edition && <EditionMembre membre={edition} onFermer={() => setEdition(null)} onFait={async () => { setEdition(null); await onRecharger(); setMessage({ ok: true, texte: "Membre modifié." }); }} />}
     </div>
   );

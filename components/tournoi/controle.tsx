@@ -131,7 +131,13 @@ export function ControleEntree({ equipes, admin = false, onRecharger }: { equipe
 
       {resultat && (
         <div className={cn("flex items-center gap-3 rounded-xl border p-3", resultat.ok ? (resultat.deja_present_at ? "border-amber-400/40 bg-amber-400/10" : "border-fiver-green/40 bg-fiver-green/10") : "border-red-500/40 bg-red-500/10")} data-testid="resultat-scan">
-          {photoRes
+          {photoRes && admin && resultat.membre_id && membreParId.get(resultat.membre_id) ? (
+            <button onClick={() => setPhotoDe(membreParId.get(resultat.membre_id!)!)} className="relative shrink-0" title="Recadrer ou changer la photo" data-testid="scan-photo">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={photoRes} alt="" className="h-20 w-16 rounded-lg object-cover" />
+              <span className="absolute bottom-0.5 right-0.5 rounded bg-black/75 p-0.5 text-white"><ImagePlus className="h-3 w-3" /></span>
+            </button>
+          ) : photoRes
             // eslint-disable-next-line @next/next/no-img-element
             ? <img src={photoRes} alt="" className="h-20 w-16 shrink-0 rounded-lg object-cover" />
             : <div className="flex h-20 w-16 shrink-0 items-center justify-center rounded-lg bg-black/30">{resultat.ok ? <CheckCircle2 className="h-8 w-8 text-fiver-green" /> : <XCircle className="h-8 w-8 text-red-300" />}</div>}

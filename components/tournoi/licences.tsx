@@ -2,16 +2,18 @@
 
 import { useEffect, useMemo, useState } from "react";
 import QRCode from "qrcode";
-import { Printer, Loader2, IdCard } from "lucide-react";
+import { Printer, Loader2, IdCard, Crop } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { chargerBadges, liensPieces, type BadgeOrga, type Equipe, type Membre, type Reglages } from "@/lib/tournoi-staff";
 import { CarteOrga, GestionBadges } from "./badges-orga";
+import { EditionMembre } from "./edition-membre";
 
 // Licences joueurs + badges responsable / adjoint des équipes confirmées + badges de l'organisation.
 // Sur les licences : l'année de naissance seulement (ni date complète, ni carte d'identité, ni téléphone).
 // Impression : planche A4 de cartes au format carte bancaire (85,6 × 54 mm), « Enregistrer en PDF » possible.
 
-export function Licences({ equipes, reglages, admin }: { equipes: Equipe[]; reglages: Reglages | null; admin: boolean; onRecharger: () => Promise<void> }) {
+export function Licences({ equipes, reglages, admin, onRecharger }: { equipes: Equipe[]; reglages: Reglages | null; admin: boolean; onRecharger: () => Promise<void> }) {
+  const [photoDe, setPhotoDe] = useState<Membre | null>(null);
   const confirmees = useMemo(() => equipes.filter(e => e.statut === "confirme").sort((a, b) => a.nom.localeCompare(b.nom)), [equipes]);
   const [choix, setChoix] = useState<string>("toutes");
   const [quoi, setQuoi] = useState<"tout" | "joueurs" | "badges" | "orga">("tout");
@@ -97,7 +99,7 @@ export function Licences({ equipes, reglages, admin }: { equipes: Equipe[]; regl
         <div className="zone-licences rounded-xl bg-white p-3 print:rounded-none print:p-0" data-testid="planche-licences">
           <div className="grid grid-cols-1 justify-items-center gap-3 sm:grid-cols-2 print:grid-cols-2 print:gap-[4mm]">
             {cartes.map(({ e, m }) => (
-              <Carte key={m.id} e={e} m={m} photo={m.photo ? liens[m.photo] : undefined} logo={e.logo ? liens[e.logo] : undefined} qr={qrs[m.qr]} dateT={dateT} nomTournoi={nomTournoi} />
+              <Carte key={m.id} e={e} m={m} photo={m.photo ? liens[m.photo] : undefined} logo={e.logo ? liens[e.logo] : undefined} qr={qrs[m.qr]} dateT={dateT} nomTournoi={nomTournoi} onPhoto={admin ? () => setPhotoDe(m) : undefined} />
             ))}
             {cartesOrga.map(b => (
               <CarteOrga key={b.id} b={b} photo={b.photo ? liens[b.photo] : undefined} dateT={dateT} nomTournoi={nomTournoi} />
@@ -105,11 +107,15 @@ export function Licences({ equipes, reglages, admin }: { equipes: Equipe[]; regl
           </div>
         </div>
       )}
+      {photoDe && (
+        <EditionMembre membre={photoDe} photoSeule onFermer={() => setPhotoDe(null)}
+          onFait={async () => { setPhotoDe(null); await onRecharger(); }} />
+      )}
     </div>
   );
 }
 
-function Carte({ e, m, photo, logo, qr, dateT, nomTournoi }: { e: Equipe; m: Membre; photo?: string; logo?: string; qr?: string; dateT: string; nomTournoi: string }) {
+function Carte({ e, m, photo, logo, qr, dateT, nomTournoi, onPhoto }: { e: Equipe; m: Membre; photo?: string; logo?: string; qr?: string; dateT: string; nomTournoi: string; onPhoto?: () => void }) {
   const annee = m.role === "joueur" ? (m.date_naissance || "").slice(0, 4) : "";
   const badge = m.role !== "joueur";
   const role = m.role === "joueur" ? "JOUEUR" : m.role === "responsable" ? "RESPONSABLE" : "ADJOINT";
@@ -128,11 +134,20 @@ function Carte({ e, m, photo, logo, qr, dateT, nomTournoi }: { e: Equipe; m: Mem
         <p style={{ fontSize: "2.4mm" }} className="font-black tracking-wider">{badge ? "BADGE" : "LICENCE"}</p>
       </div>
       <div className="flex w-full gap-[2.5mm] px-[3mm]" style={{ paddingTop: "11mm" }}>
-        <div className="shrink-0 overflow-hidden rounded-[1.5mm] bg-neutral-200" style={{ width: "22mm", height: "28mm" }}>
+        <div className="relative shrink-0 overflow-hidden rounded-[1.5mm] bg-neutral-200" style={{ width: "22mm", height: "28mm" }}>
           {photo
             // eslint-disable-next-line @next/next/no-img-element
             ? <img src={photo} alt="" className="h-full w-full object-cover" />
             : <div className="flex h-full w-full items-center justify-center text-neutral-400"><IdCard className="h-6 w-6" /></div>}
+          {onPhoto && (
+            // Admin, à l'écran seulement : recadrer / changer la photo (invisible à l'impression)
+            <button type="button" onClick={onPhoto} title="Recadrer ou changer la photo" data-testid="carte-photo"
+              className="group absolute inset-0 flex items-end justify-center print:hidden">
+              <span className="mb-[1mm] flex items-center gap-0.5 rounded bg-black/70 px-1 py-0.5 text-[9px] font-semibold text-white opacity-80 group-hover:opacity-100">
+                <Crop className="h-2.5 w-2.5" /> Modifier
+              </span>
+            </button>
+          )}
         </div>
         <div className="flex min-w-0 flex-1 flex-col">
           <p style={{ fontSize: "2.2mm" }} className={cn("font-bold tracking-wide", badge ? "text-amber-600" : "text-emerald-700")}>{role}{m.role === "joueur" ? ` N° ${m.ordre}` : ""}</p>
