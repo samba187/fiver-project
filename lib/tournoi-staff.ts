@@ -94,7 +94,7 @@ export const ERREURS_ADMIN: Record<string, string> = {
   PAIEMENT_NON_VERIFIE: "Validez d'abord le paiement (Paiement OK).",
   NON_VERIFIES: "Cochez « vérifié » pour chaque membre avant de confirmer.",
   COMPLET: "Les places sont toutes prises : confirmation impossible. Mettez l'équipe en liste d'attente.",
-  NB_JOUEURS: "Nombre de joueurs hors limites.",
+  NB_JOUEURS: "Nombre de joueurs hors limites (maximum atteint, voir Réglages).",
   STATUT: "Action impossible dans l'état actuel du dossier.",
   MOTIF_OBLIGATOIRE: "Le motif est obligatoire.",
   PAS_DE_CAPTURE: "Aucune capture de paiement dans le dossier.",
@@ -110,6 +110,10 @@ export const ERREURS_ADMIN: Record<string, string> = {
   INTROUVABLE: "Introuvable (rechargez la page).",
   PIECE_DEJA_UTILISEE: "Cette photo est déjà utilisée ailleurs : reprenez-en une.",
   PIECE_ABSENTE: "La photo n'a pas été reçue : renvoyez-la.",
+  PIECE_INVALIDE: "Photo invalide : reprenez-la.",
+  PIECE_FORMAT: "Format de photo non reconnu : reprenez-la avec l'appareil photo.",
+  ANNEE: "Année de naissance en dehors des années autorisées (voir Réglages).",
+  JOUEUR_DOUBLE: "Ce joueur est déjà dans l'équipe (même nom, prénom et date).",
 };
 
 export function erreurAdmin(msg: string | undefined): string {

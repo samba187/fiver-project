@@ -19,7 +19,7 @@ import { cleEnfant } from "@/lib/tournoi";
 import { Licences } from "./licences";
 import { ControleEntree } from "./controle";
 import { ReglagesTournoi } from "./reglages";
-import { EditionMembre } from "./edition-membre";
+import { EditionMembre, AjoutJoueur } from "./edition-membre";
 
 type Onglet = "dossiers" | "licences" | "entree" | "reglages";
 type Filtre = "tous" | "a_traiter" | "paiement" | "a_corriger" | "confirme" | "attente" | "refuse";
@@ -272,6 +272,7 @@ function FicheEquipe({ equipe: e, equipes, reglages, admin, onFermer, onRecharge
   const [zoom, setZoom] = useState<string | null>(null);
   const [edition, setEdition] = useState<Membre | null>(null);
   const [photoDe, setPhotoDe] = useState<Membre | null>(null);
+  const [ajoutJoueur, setAjoutJoueur] = useState(false);
   const [journal, setJournal] = useState(false);
   // Cases « vérifié » : affichage immédiat, la base suit
   const [verifs, setVerifs] = useState<Record<string, boolean>>({});
@@ -423,7 +424,10 @@ function FicheEquipe({ equipe: e, equipes, reglages, admin, onFermer, onRecharge
           </div>
         )}
         {admin && e.statut === "confirme" && (
-          <div className="mt-2"><button onClick={() => setEdition(m)} className="flex items-center gap-1 rounded-lg bg-white/5 px-2.5 py-1.5 text-xs text-white/70"><Pencil className="h-3.5 w-3.5" /> Modifier la licence</button></div>
+          <div className="mt-2 flex flex-wrap gap-1.5">
+            <button onClick={() => setEdition(m)} className="flex items-center gap-1 rounded-lg bg-white/5 px-2.5 py-1.5 text-xs text-white/70"><Pencil className="h-3.5 w-3.5" /> Modifier la licence</button>
+            {m.role !== "responsable" && <button onClick={() => retirer(m)} className="flex items-center gap-1 rounded-lg bg-white/5 px-2.5 py-1.5 text-xs text-red-300" data-testid="retirer-confirme"><Trash2 className="h-3.5 w-3.5" /> Retirer</button>}
+          </div>
         )}
       </div>
     );
@@ -562,6 +566,12 @@ function FicheEquipe({ equipe: e, equipes, reglages, admin, onFermer, onRecharge
           <div className="grid gap-3 md:grid-cols-2">
             {e.tournoi_members.map(m => <div key={m.id}>{blocMembre(m)}</div>)}
           </div>
+          {admin && e.statut !== "refuse" && (
+            <button onClick={() => setAjoutJoueur(true)} disabled={joueurs.length >= (reglages?.joueurs_max ?? 10)}
+              className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-fiver-green/15 px-3 py-2.5 text-sm font-semibold text-fiver-green disabled:opacity-40" data-testid="ajouter-joueur-admin">
+              <Plus className="h-4 w-4" /> Ajouter un joueur moi-même ({joueurs.length}/{reglages?.joueurs_max ?? 10})
+            </button>
+          )}
           {admin && e.statut !== "confirme" && e.statut !== "refuse" && (
             <button onClick={() => setAjout({ membre: null })} className="flex items-center gap-1.5 rounded-lg border border-dashed border-amber-400/40 px-3 py-2 text-sm text-amber-200" data-testid="correction-equipe">
               <Plus className="h-4 w-4" /> Autre correction (logo, nom d&apos;équipe, paiement, joueur à ajouter…)
@@ -594,6 +604,10 @@ function FicheEquipe({ equipe: e, equipes, reglages, admin, onFermer, onRecharge
       {ajout && (
         <AjoutCorrection membre={ajout.membre} paiementOk={e.paiement_statut === "ok"} onAnnuler={() => setAjout(null)}
           onAjouter={c => { setPanier([...panier, c]); setAjout(null); }} />
+      )}
+      {ajoutJoueur && reglages && (
+        <AjoutJoueur equipe={e} anneeMin={reglages.annee_min} anneeMax={reglages.annee_max} onFermer={() => setAjoutJoueur(false)}
+          onFait={async nom => { setAjoutJoueur(false); await onRecharger(); setMessage({ ok: true, texte: `${nom} ajouté à l'équipe.${e.statut === "confirme" ? " Imprimez sa licence (Licences & badges)." : ""}` }); }} />
       )}
       {photoDe && <EditionMembre membre={photoDe} photoSeule onFermer={() => setPhotoDe(null)} onFait={async () => { setPhotoDe(null); await onRecharger(); setMessage({ ok: true, texte: "Photo de la licence mise à jour." }); }} />}
       {edition && <EditionMembre membre={edition} onFermer={() => setEdition(null)} onFait={async () => { setEdition(null); await onRecharger(); setMessage({ ok: true, texte: "Membre modifié." }); }} />}
