@@ -6,6 +6,7 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { supabase } from "@/lib/supabase";
+import { fonctionAbsente } from "@/lib/acces-staff";
 import { useLive, saisir, type AccesSaisie } from "@/lib/live-client";
 import {
   calculer, enJeu, erreurLive, lireSource, libelleSource, matchsDePoule, parHoraire, phaseFinaleParDefaut,
@@ -129,7 +130,20 @@ function FeuilleMatch({ m, etat, c, logos, recharger, onFermer }: {
   const connues = !!eqDom && !!eqExt;
   const buts = c.butsDe(m);
 
-  useEffect(() => { if (ajout) champ.current?.focus(); }, [ajout]);
+  const { acces, onDeconnecte } = useContext(Acces);
+  // Joueurs inscrits (dossiers liés par l'admin) : à toucher pour choisir le buteur
+  const [effectifs, setEffectifs] = useState<Record<string, string[]>>({});
+  useEffect(() => {
+    let actif = true;
+    saisir("live_joueurs", {}, acces, false).then(r => { if (actif && r.data?.joueurs) setEffectifs(r.data.joueurs as Record<string, string[]>); });
+    return () => { actif = false; };
+  }, [acces]);
+  // csc : le buteur est un joueur de l'équipe adverse
+  const equipeDuButeur = ajout ? c.equipe(m, csc ? (ajout === "dom" ? "ext" : "dom") : ajout) : null;
+  const effectif = (equipeDuButeur && effectifs[equipeDuButeur.id]) || [];
+
+  // Clavier seulement s'il n'y a pas de liste de joueurs (sinon il cache les noms)
+  useEffect(() => { if (ajout && !(c.equipe(m, ajout) && effectifs[c.equipe(m, ajout)!.id]?.length)) champ.current?.focus(); }, [ajout]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Noms déjà saisis pour cette équipe (autres matchs) : proposés pendant la frappe
   const suggestions = useMemo(() => {
@@ -145,7 +159,6 @@ function FeuilleMatch({ m, etat, c, logos, recharger, onFermer }: {
     return [...noms].sort();
   }, [ajout, etat, c, m]);
 
-  const { acces, onDeconnecte } = useContext(Acces);
   async function rpc(fn: string, args: Record<string, unknown>) {
     setEnvoi(true); setErreur("");
     const r = await saisir(fn, args, acces);
@@ -214,14 +227,26 @@ function FeuilleMatch({ m, etat, c, logos, recharger, onFermer }: {
         {ajout && (
           <div className="space-y-2 rounded-xl border border-fiver-green/40 bg-fiver-green/5 p-3" data-testid="form-but">
             <p className="text-sm font-semibold text-white">But pour <span className="text-fiver-green">{c.libelle(m, ajout)}</span></p>
-            <input ref={champ} value={joueur} onChange={e => setJoueur(e.target.value)} list="buteurs-connus" placeholder={csc ? "Nom du joueur adverse qui a marqué" : "Nom du buteur"} maxLength={60}
+            <input ref={champ} value={joueur} onChange={e => setJoueur(e.target.value)} list="buteurs-connus" placeholder={effectif.length ? "…ou tapez un autre nom" : csc ? "Nom du joueur adverse qui a marqué" : "Nom du buteur"} maxLength={60}
               onKeyDown={e => { if (e.key === "Enter") ajouterBut(); }} data-testid="but-joueur"
               className="w-full rounded-lg border border-white/15 bg-white/5 px-3 py-3 text-base text-white focus:border-fiver-green focus:outline-none" />
-            <datalist id="buteurs-connus">{suggestions.map(n => <option key={n} value={n} />)}</datalist>
+            <datalist id="buteurs-connus">{suggestions.filter(n => !effectif.includes(n)).map(n => <option key={n} value={n} />)}</datalist>
+            {effectif.length > 0 && (
+              <div data-testid="liste-joueurs">
+                <p className="mb-1 text-[11px] text-white/45">{csc ? `Joueur de ${equipeDuButeur?.nom} qui a marqué contre son camp :` : "Touchez le buteur :"}</p>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {effectif.map(n => (
+                    <button key={n} type="button" onClick={() => setJoueur(n)} data-testid="choix-joueur"
+                      className={cn("min-w-0 truncate rounded-lg border px-2 py-2.5 text-left text-sm font-semibold",
+                        joueur === n ? "border-fiver-green bg-fiver-green text-fiver-black" : "border-white/10 bg-white/5 text-white")}>{n}</button>
+                  ))}
+                </div>
+              </div>
+            )}
             <div className="flex items-center gap-3">
               <input value={minute} onChange={e => setMinute(e.target.value.replace(/\D/g, "").slice(0, 3))} inputMode="numeric" placeholder="Minute (facultatif)" data-testid="but-minute"
                 className="w-40 rounded-lg border border-white/15 bg-white/5 px-3 py-2 text-sm text-white focus:border-fiver-green focus:outline-none" />
-              <label className="flex items-center gap-2 text-xs text-white/70"><input type="checkbox" checked={csc} onChange={e => setCsc(e.target.checked)} data-testid="but-csc" /> Contre son camp</label>
+              <label className="flex items-center gap-2 text-xs text-white/70"><input type="checkbox" checked={csc} onChange={e => { setCsc(e.target.checked); if (Object.values(effectifs).some(l => l.includes(joueur))) setJoueur(""); }} data-testid="but-csc" /> Contre son camp</label>
             </div>
             <div className="flex gap-2">
               <button onClick={() => setAjout(null)} className="rounded-lg border border-white/15 px-4 py-2.5 text-sm text-white/70">Annuler</button>
@@ -444,6 +469,7 @@ function Config({ etat, logos, recharger }: { etat: LiveEtat; logos: Record<stri
   return (
     <div className="space-y-4" data-testid="live-config">
       <CodeBenevoles />
+      <LiensInscriptions etat={etat} />
       <section className="rounded-xl border border-white/10 bg-white/[0.03] p-3">
         <p className="mb-1 font-semibold text-white">Importer le fichier du tournoi</p>
         <p className="mb-2 text-xs text-white/50">Sélectionnez <b>tournoi-initial.json</b> et, en même temps, les images du dossier <b>logos</b> (sélection multiple). Rien n&apos;est enregistré avant votre confirmation.</p>
@@ -584,6 +610,56 @@ function CodeBenevoles() {
   );
 }
 
+// ---------------------------------------------------------------- Lien équipes ↔ dossiers d'inscription (admin)
+
+type Dossier = { id: string; nom: string; statut: string; joueurs: number };
+
+function LiensInscriptions({ etat }: { etat: LiveEtat }) {
+  const [dossiers, setDossiers] = useState<Dossier[] | null>(null);
+  const [liens, setLiens] = useState<Record<string, string>>({});
+  const [erreur, setErreur] = useState("");
+  const [ouvert, setOuvert] = useState(false);
+  useEffect(() => {
+    supabase.rpc("live_inscriptions").then(({ data, error }) => {
+      if (error) { setErreur(fonctionAbsente(error) ? "Collez supabase-tournoi-u13-live-joueurs.sql dans Supabase pour avoir la liste des joueurs." : erreurLive(error.message)); return; }
+      setDossiers(data.dossiers); setLiens(data.liens || {});
+    });
+  }, []);
+  async function lier(equipe: string, dossier: string) {
+    setErreur("");
+    const { error } = await supabase.rpc("live_lier", { p_equipe: equipe, p_inscription: dossier || null });
+    if (error) { setErreur(erreurLive(error.message)); return; }
+    setLiens(l => { const n = { ...l }; if (dossier) n[equipe] = dossier; else delete n[equipe]; return n; });
+  }
+  const sansLien = etat.equipes.filter(e => !liens[e.id]).length;
+  return (
+    <section className="rounded-xl border border-white/10 bg-white/[0.03] p-3" data-testid="liens-inscriptions">
+      <button onClick={() => setOuvert(o => !o)} className="flex w-full items-center justify-between text-left">
+        <span>
+          <span className="block font-semibold text-white">Joueurs pour choisir le buteur</span>
+          <span className="block text-xs text-white/50">{dossiers ? `${etat.equipes.length - sansLien}/${etat.equipes.length} équipes liées à leur dossier d'inscription` : "…"}</span>
+        </span>
+        <span className="text-xs text-fiver-green">{ouvert ? "Fermer" : "Voir"}</span>
+      </button>
+      {erreur && <p className="mt-2 text-xs text-red-300">{erreur}</p>}
+      {ouvert && dossiers && (
+        <div className="mt-2 space-y-1.5">
+          <p className="text-[11px] text-white/45">Équipe liée : les bénévoles touchent le nom du buteur (liste à jour si vous ajoutez / retirez un joueur). Sans lien : ils tapent le nom.</p>
+          {etat.equipes.map(e => (
+            <div key={e.id} className="flex flex-wrap items-center gap-2" data-testid="lien-equipe" data-equipe={e.id}>
+              <span className="min-w-0 flex-1 truncate text-sm text-white">{e.nom}</span>
+              <select value={liens[e.id] || ""} onChange={ev => lier(e.id, ev.target.value)} className={cn(inp, "w-full sm:w-64")} data-testid="lien-select">
+                <option value="">— pas de dossier (nom à taper)</option>
+                {dossiers.map(d => <option key={d.id} value={d.id}>{d.nom} · {d.joueurs} joueurs{d.statut !== "confirme" ? " (pas encore validé)" : ""}</option>)}
+              </select>
+            </div>
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
+
 // ---------------------------------------------------------------- Historique
 
 type Entree = { id: number; at: string; par: string | null; action: string; detail: Record<string, unknown> | null };
@@ -610,6 +686,7 @@ function Historique({ etat }: { etat: LiveEtat }) {
       case "but_supprime": return `But de ${d.joueur} supprimé — match ${d.match}`;
       case "match": return `Match ${d.match} : ${d.statut ? STATUTS[d.statut as Statut] : ""}${d.tab_dom !== undefined ? ` tirs au but ${d.tab_dom ?? "–"}-${d.tab_ext ?? "–"}` : ""}`;
       case "code": return "Code des bénévoles changé";
+      case "lien": return `Équipe ${etat.equipes.find(e => e.id === d.equipe)?.nom ?? d.equipe} ${d.inscription ? "liée à son dossier d'inscription" : "déliée de son dossier"}`;
       case "config": return `Configuration enregistrée (${d.equipes} équipes, ${d.matchs} matchs)${d.effacer_scores ? " — scores remis à zéro" : ""}`;
       default: return l.action;
     }
