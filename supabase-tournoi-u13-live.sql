@@ -257,7 +257,7 @@ BEGIN
   IF NOT est_admin() THEN RAISE EXCEPTION 'INTERDIT'; END IF;
   IF v !~ '^[A-Z0-9]{6,20}$' THEN RAISE EXCEPTION 'CODE_INVALIDE'; END IF;
   UPDATE live_acces SET code = v, updated_at = now() WHERE id = 1;
-  DELETE FROM live_essais;
+  DELETE FROM live_essais WHERE true;
   INSERT INTO live_journal (par, action, detail) VALUES (lower(coalesce(auth.jwt() ->> 'email', '')), 'code', NULL);
   RETURN v;
 END $$;
@@ -281,8 +281,9 @@ BEGIN
   IF (SELECT count(DISTINCT x) FROM unnest(v_mids) x) <> cardinality(v_mids) THEN RAISE EXCEPTION 'DOUBLON:match'; END IF;
 
   IF coalesce((p ->> 'effacer_scores')::boolean, false) THEN
-    DELETE FROM live_buts;
-    UPDATE live_matchs SET statut = 'avenir', tab_dom = NULL, tab_ext = NULL;
+    -- « WHERE true » : Supabase refuse un DELETE / UPDATE sans WHERE venant du site (safeupdate)
+    DELETE FROM live_buts WHERE true;
+    UPDATE live_matchs SET statut = 'avenir', tab_dom = NULL, tab_ext = NULL WHERE true;
   END IF;
 
   DELETE FROM live_matchs WHERE id <> ALL (v_mids);
