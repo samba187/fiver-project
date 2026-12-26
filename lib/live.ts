@@ -10,6 +10,10 @@ export type LiveMatch = {
   dom: string; ext: string; statut: Statut; tab_dom: number | null; tab_ext: number | null; ordre: number;
 };
 export type LiveBut = { id: string; match_id: string; cote: "dom" | "ext"; joueur: string; minute: number | null; csc: boolean };
+/** But enregistré d'un simple « + » (sans nom de buteur) : compte au score, pas au classement des buteurs */
+export const SANS_NOM = "?";
+export const sansNom = (joueur: string) => !joueur || joueur.trim() === SANS_NOM;
+
 export type LiveEtat = { version: number; logos_version: number; maj?: string; equipes: LiveEquipe[]; matchs: LiveMatch[]; buts: LiveBut[] };
 
 export const PHASES: Record<Phase, string> = {
@@ -144,10 +148,10 @@ export function calculer(etat: LiveEtat): Calcul {
     return libelleSource(cote === "dom" ? m.dom : m.ext);
   };
 
-  // Buteurs (hors contre son camp), regroupés par nom + équipe
+  // Buteurs (hors contre son camp et buts sans nom), regroupés par nom + équipe
   const compte = new Map<string, { joueur: string; equipe: LiveEquipe | null; buts: number }>();
   for (const b of etat.buts) {
-    if (b.csc) continue;
+    if (b.csc || sansNom(b.joueur)) continue;
     const m = matchs.get(b.match_id);
     if (!m) continue;
     const e = resoudre(b.cote === "dom" ? m.dom : m.ext);

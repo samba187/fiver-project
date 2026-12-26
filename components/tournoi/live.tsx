@@ -7,7 +7,7 @@ import { Trophy, Radio, CalendarClock, ListOrdered, Goal, GitFork, Loader2, Wifi
 import { cn } from "@/lib/utils";
 import { useLive } from "@/lib/live-client";
 import {
-  calculer, enJeu, heureLisible, parHoraire, PHASES, STATUTS,
+  calculer, enJeu, heureLisible, parHoraire, PHASES, STATUTS, sansNom,
   type Calcul, type LiveEquipe, type LiveMatch, type LiveEtat,
 } from "@/lib/live";
 
@@ -71,8 +71,8 @@ export function CarteMatch({ m, c, logos, buts = true, onClick, testId }: {
       </div>
       {buts && liste.length > 0 && (
         <div className="mt-2 grid grid-cols-2 gap-x-3 border-t border-white/5 pt-2 text-[11px] text-white/60">
-          <div className="space-y-0.5">{liste.filter(b => b.cote === "dom").map(b => <p key={b.id}>⚽ {b.joueur}{b.csc ? " (csc)" : ""}{b.minute != null ? ` ${b.minute}'` : ""}</p>)}</div>
-          <div className="space-y-0.5 text-right">{liste.filter(b => b.cote === "ext").map(b => <p key={b.id}>{b.joueur}{b.csc ? " (csc)" : ""}{b.minute != null ? ` ${b.minute}'` : ""} ⚽</p>)}</div>
+          <div className="space-y-0.5">{liste.filter(b => b.cote === "dom").map(b => <p key={b.id}>⚽ {sansNom(b.joueur) ? "But" : b.joueur}{b.csc ? " (csc)" : ""}{b.minute != null ? ` ${b.minute}'` : ""}</p>)}</div>
+          <div className="space-y-0.5 text-right">{liste.filter(b => b.cote === "ext").map(b => <p key={b.id}>{sansNom(b.joueur) ? "But" : b.joueur}{b.csc ? " (csc)" : ""}{b.minute != null ? ` ${b.minute}'` : ""} ⚽</p>)}</div>
         </div>
       )}
     </Tag>
@@ -223,7 +223,7 @@ function Contenu({ onglet, etat, c, logos }: { onglet: Onglet; etat: LiveEtat; c
 
   if (onglet === "buteurs") return (
     <div data-testid="vue-buteurs">
-      {c.buteurs.length === 0 ? <p className="rounded-xl border border-white/10 bg-white/[0.03] p-4 text-center text-sm text-white/50">Pas encore de but.</p> : (
+      {c.buteurs.length === 0 ? <p className="rounded-xl border border-white/10 bg-white/[0.03] p-4 text-center text-sm text-white/50">Pas de buteur enregistré.</p> : (
         <div className="overflow-hidden rounded-xl border border-white/10 bg-white/[0.03]">
           {c.buteurs.map((b, i) => {
             const rang = c.buteurs.findIndex(x => x.buts === b.buts) + 1;

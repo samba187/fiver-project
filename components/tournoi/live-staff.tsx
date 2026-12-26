@@ -1,16 +1,15 @@
 "use client";
 
-import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useMemo, useState } from "react";
 import {
   Loader2, Plus, Trash2, X, ExternalLink, Upload, Save, Wand2, AlertTriangle, History, Goal, Settings, RefreshCw, Check,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { supabase } from "@/lib/supabase";
-import { fonctionAbsente } from "@/lib/acces-staff";
 import { useLive, saisir, type AccesSaisie } from "@/lib/live-client";
 import {
   calculer, enJeu, erreurLive, lireSource, libelleSource, matchsDePoule, parHoraire, phaseFinaleParDefaut,
-  PHASES, STATUTS, type Calcul, type LiveEtat, type LiveMatch, type Phase, type Statut,
+  PHASES, SANS_NOM, sansNom, STATUTS, type Calcul, type LiveEtat, type LiveMatch, type Phase, type Statut,
 } from "@/lib/live";
 import { lireImport, slug, type EquipeConfig, type MatchConfig } from "@/lib/live-import";
 import { CarteMatch, LogoEquipe, TableClassement, infosMatch, REGLE_EGALITE } from "./live";
@@ -117,47 +116,14 @@ function Saisie({ etat, c, logos, recharger, admin }: { etat: LiveEtat; c: Calcu
 function FeuilleMatch({ m, etat, c, logos, recharger, onFermer }: {
   m: LiveMatch; etat: LiveEtat; c: Calcul; logos: Record<string, string>; recharger: () => Promise<void>; onFermer: () => void;
 }) {
-  const [ajout, setAjout] = useState<"dom" | "ext" | null>(null);
-  const [joueur, setJoueur] = useState("");
-  const [minute, setMinute] = useState("");
-  const [csc, setCsc] = useState(false);
   const [envoi, setEnvoi] = useState(false);
   const [erreur, setErreur] = useState("");
   const [tab, setTab] = useState({ dom: m.tab_dom?.toString() ?? "", ext: m.tab_ext?.toString() ?? "" });
-  const champ = useRef<HTMLInputElement>(null);
   const s = c.score(m);
   const eqDom = c.equipe(m, "dom"), eqExt = c.equipe(m, "ext");
   const connues = !!eqDom && !!eqExt;
   const buts = c.butsDe(m);
-
   const { acces, onDeconnecte } = useContext(Acces);
-  // Joueurs inscrits (dossiers liés par l'admin) : à toucher pour choisir le buteur
-  const [effectifs, setEffectifs] = useState<Record<string, string[]>>({});
-  useEffect(() => {
-    let actif = true;
-    saisir("live_joueurs", {}, acces, false).then(r => { if (actif && r.data?.joueurs) setEffectifs(r.data.joueurs as Record<string, string[]>); });
-    return () => { actif = false; };
-  }, [acces]);
-  // csc : le buteur est un joueur de l'équipe adverse
-  const equipeDuButeur = ajout ? c.equipe(m, csc ? (ajout === "dom" ? "ext" : "dom") : ajout) : null;
-  const effectif = (equipeDuButeur && effectifs[equipeDuButeur.id]) || [];
-
-  // Clavier seulement s'il n'y a pas de liste de joueurs (sinon il cache les noms)
-  useEffect(() => { if (ajout && !(c.equipe(m, ajout) && effectifs[c.equipe(m, ajout)!.id]?.length)) champ.current?.focus(); }, [ajout]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  // Noms déjà saisis pour cette équipe (autres matchs) : proposés pendant la frappe
-  const suggestions = useMemo(() => {
-    if (!ajout) return [];
-    const eq = c.equipe(m, ajout);
-    if (!eq) return [];
-    const noms = new Set<string>();
-    for (const b of etat.buts) {
-      if (b.csc) continue;
-      const mm = etat.matchs.find(x => x.id === b.match_id);
-      if (mm && c.equipe(mm, b.cote)?.id === eq.id) noms.add(b.joueur);
-    }
-    return [...noms].sort();
-  }, [ajout, etat, c, m]);
 
   async function rpc(fn: string, args: Record<string, unknown>) {
     setEnvoi(true); setErreur("");
@@ -170,16 +136,13 @@ function FeuilleMatch({ m, etat, c, logos, recharger, onFermer }: {
     await recharger();
     return true;
   }
-  async function ajouterBut() {
-    if (!ajout || !joueur.trim()) { setErreur("Nom du buteur obligatoire."); return; }
-    const min = minute.trim() ? parseInt(minute, 10) : null;
-    if (min != null && (isNaN(min) || min < 0 || min > 200)) { setErreur("Minute invalide."); return; }
-    if (await rpc("live_but", { p_match: m.id, p_cote: ajout, p_joueur: joueur.trim(), p_minute: min, p_csc: csc })) {
-      setAjout(null); setJoueur(""); setMinute(""); setCsc(false);
-    }
+  // « + But » : le but est compté tout de suite, sans nom de buteur
+  async function ajouterBut(cote: "dom" | "ext") {
+    if (envoi) return;
+    await rpc("live_but", { p_match: m.id, p_cote: cote, p_joueur: SANS_NOM });
   }
   async function supprimer(id: string, nom: string) {
-    if (!window.confirm(`Supprimer le but de ${nom} ?`)) return;
+    if (!window.confirm(`Supprimer ce but (${nom}) ?`)) return;
     await rpc("live_but_supprimer", { p_but: id });
   }
   async function statut(st: Statut) {
@@ -199,7 +162,7 @@ function FeuilleMatch({ m, etat, c, logos, recharger, onFermer }: {
     <div className="flex flex-col items-center gap-2 text-center">
       <LogoEquipe equipe={c.equipe(m, k)} logos={logos} taille={48} />
       <p className={cn("min-h-[2.5rem] text-sm font-bold leading-tight", c.equipe(m, k) ? "text-white" : "italic text-white/45")}>{c.libelle(m, k)}</p>
-      <button disabled={!connues || envoi} onClick={() => { setAjout(k); setErreur(""); setCsc(false); }} data-testid={`but-${k}`}
+      <button disabled={!connues || envoi} onClick={() => ajouterBut(k)} data-testid={`but-${k}`}
         className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-fiver-green py-3.5 text-sm font-black uppercase text-fiver-black disabled:opacity-30">
         <Plus className="h-5 w-5" /> But
       </button>
@@ -224,38 +187,6 @@ function FeuilleMatch({ m, etat, c, logos, recharger, onFermer }: {
         </div>
         {!connues && <p className="rounded-lg bg-amber-400/10 p-2.5 text-xs text-amber-200">Les équipes de ce match ne sont pas encore connues (poule ou match précédent pas terminé). L&apos;admin peut les choisir dans « Équipes & horaires ».</p>}
 
-        {ajout && (
-          <div className="space-y-2 rounded-xl border border-fiver-green/40 bg-fiver-green/5 p-3" data-testid="form-but">
-            <p className="text-sm font-semibold text-white">But pour <span className="text-fiver-green">{c.libelle(m, ajout)}</span></p>
-            <input ref={champ} value={joueur} onChange={e => setJoueur(e.target.value)} list="buteurs-connus" placeholder={effectif.length ? "…ou tapez un autre nom" : csc ? "Nom du joueur adverse qui a marqué" : "Nom du buteur"} maxLength={60}
-              onKeyDown={e => { if (e.key === "Enter") ajouterBut(); }} data-testid="but-joueur"
-              className="w-full rounded-lg border border-white/15 bg-white/5 px-3 py-3 text-base text-white focus:border-fiver-green focus:outline-none" />
-            <datalist id="buteurs-connus">{suggestions.filter(n => !effectif.includes(n)).map(n => <option key={n} value={n} />)}</datalist>
-            {effectif.length > 0 && (
-              <div data-testid="liste-joueurs">
-                <p className="mb-1 text-[11px] text-white/45">{csc ? `Joueur de ${equipeDuButeur?.nom} qui a marqué contre son camp :` : "Touchez le buteur :"}</p>
-                <div className="grid grid-cols-2 gap-1.5">
-                  {effectif.map(n => (
-                    <button key={n} type="button" onClick={() => setJoueur(n)} data-testid="choix-joueur"
-                      className={cn("min-w-0 truncate rounded-lg border px-2 py-2.5 text-left text-sm font-semibold",
-                        joueur === n ? "border-fiver-green bg-fiver-green text-fiver-black" : "border-white/10 bg-white/5 text-white")}>{n}</button>
-                  ))}
-                </div>
-              </div>
-            )}
-            <div className="flex items-center gap-3">
-              <input value={minute} onChange={e => setMinute(e.target.value.replace(/\D/g, "").slice(0, 3))} inputMode="numeric" placeholder="Minute (facultatif)" data-testid="but-minute"
-                className="w-40 rounded-lg border border-white/15 bg-white/5 px-3 py-2 text-sm text-white focus:border-fiver-green focus:outline-none" />
-              <label className="flex items-center gap-2 text-xs text-white/70"><input type="checkbox" checked={csc} onChange={e => { setCsc(e.target.checked); if (Object.values(effectifs).some(l => l.includes(joueur))) setJoueur(""); }} data-testid="but-csc" /> Contre son camp</label>
-            </div>
-            <div className="flex gap-2">
-              <button onClick={() => setAjout(null)} className="rounded-lg border border-white/15 px-4 py-2.5 text-sm text-white/70">Annuler</button>
-              <button onClick={ajouterBut} disabled={envoi} data-testid="but-valider" className="flex flex-1 items-center justify-center gap-2 rounded-lg bg-fiver-green py-2.5 text-sm font-bold text-fiver-black disabled:opacity-50">
-                {envoi && <Loader2 className="h-4 w-4 animate-spin" />} Valider le but
-              </button>
-            </div>
-          </div>
-        )}
         {erreur && <p className="text-sm text-red-300" data-testid="feuille-erreur">{erreur}</p>}
 
         <div className="rounded-xl border border-white/10">
@@ -263,8 +194,8 @@ function FeuilleMatch({ m, etat, c, logos, recharger, onFermer }: {
           {buts.length === 0 && <p className="px-3 py-3 text-sm text-white/40">Aucun but.</p>}
           {buts.map(b => (
             <div key={b.id} className={cn("flex items-center gap-2 border-t border-white/5 px-3 py-2 first:border-t-0", b.cote === "ext" && "flex-row-reverse text-right")} data-testid="ligne-but">
-              <span className="min-w-0 flex-1 truncate text-sm text-white">⚽ {b.joueur}{b.csc && <span className="text-white/50"> (csc)</span>}{b.minute != null && <span className="text-white/50"> {b.minute}&apos;</span>}</span>
-              <button onClick={() => supprimer(b.id, b.joueur)} disabled={envoi} className="rounded p-1.5 text-red-300/70 hover:bg-red-500/10" aria-label="Supprimer le but" data-testid="but-supprimer"><Trash2 className="h-4 w-4" /></button>
+              <span className="min-w-0 flex-1 truncate text-sm text-white">⚽ {sansNom(b.joueur) ? `But ${c.libelle(m, b.cote)}` : b.joueur}{b.csc && <span className="text-white/50"> (csc)</span>}{b.minute != null && <span className="text-white/50"> {b.minute}&apos;</span>}</span>
+              <button onClick={() => supprimer(b.id, sansNom(b.joueur) ? c.libelle(m, b.cote) : b.joueur)} disabled={envoi} className="rounded p-1.5 text-red-300/70 hover:bg-red-500/10" aria-label="Supprimer le but" data-testid="but-supprimer"><Trash2 className="h-4 w-4" /></button>
             </div>
           ))}
         </div>
@@ -469,7 +400,6 @@ function Config({ etat, logos, recharger }: { etat: LiveEtat; logos: Record<stri
   return (
     <div className="space-y-4" data-testid="live-config">
       <CodeBenevoles />
-      <LiensInscriptions etat={etat} />
       <section className="rounded-xl border border-white/10 bg-white/[0.03] p-3">
         <p className="mb-1 font-semibold text-white">Importer le fichier du tournoi</p>
         <p className="mb-2 text-xs text-white/50">Sélectionnez <b>tournoi-initial.json</b> et, en même temps, les images du dossier <b>logos</b> (sélection multiple). Rien n&apos;est enregistré avant votre confirmation.</p>
@@ -610,56 +540,6 @@ function CodeBenevoles() {
   );
 }
 
-// ---------------------------------------------------------------- Lien équipes ↔ dossiers d'inscription (admin)
-
-type Dossier = { id: string; nom: string; statut: string; joueurs: number };
-
-function LiensInscriptions({ etat }: { etat: LiveEtat }) {
-  const [dossiers, setDossiers] = useState<Dossier[] | null>(null);
-  const [liens, setLiens] = useState<Record<string, string>>({});
-  const [erreur, setErreur] = useState("");
-  const [ouvert, setOuvert] = useState(false);
-  useEffect(() => {
-    supabase.rpc("live_inscriptions").then(({ data, error }) => {
-      if (error) { setErreur(fonctionAbsente(error) ? "Collez supabase-tournoi-u13-live-joueurs.sql dans Supabase pour avoir la liste des joueurs." : erreurLive(error.message)); return; }
-      setDossiers(data.dossiers); setLiens(data.liens || {});
-    });
-  }, []);
-  async function lier(equipe: string, dossier: string) {
-    setErreur("");
-    const { error } = await supabase.rpc("live_lier", { p_equipe: equipe, p_inscription: dossier || null });
-    if (error) { setErreur(erreurLive(error.message)); return; }
-    setLiens(l => { const n = { ...l }; if (dossier) n[equipe] = dossier; else delete n[equipe]; return n; });
-  }
-  const sansLien = etat.equipes.filter(e => !liens[e.id]).length;
-  return (
-    <section className="rounded-xl border border-white/10 bg-white/[0.03] p-3" data-testid="liens-inscriptions">
-      <button onClick={() => setOuvert(o => !o)} className="flex w-full items-center justify-between text-left">
-        <span>
-          <span className="block font-semibold text-white">Joueurs pour choisir le buteur</span>
-          <span className="block text-xs text-white/50">{dossiers ? `${etat.equipes.length - sansLien}/${etat.equipes.length} équipes liées à leur dossier d'inscription` : "…"}</span>
-        </span>
-        <span className="text-xs text-fiver-green">{ouvert ? "Fermer" : "Voir"}</span>
-      </button>
-      {erreur && <p className="mt-2 text-xs text-red-300">{erreur}</p>}
-      {ouvert && dossiers && (
-        <div className="mt-2 space-y-1.5">
-          <p className="text-[11px] text-white/45">Équipe liée : les bénévoles touchent le nom du buteur (liste à jour si vous ajoutez / retirez un joueur). Sans lien : ils tapent le nom.</p>
-          {etat.equipes.map(e => (
-            <div key={e.id} className="flex flex-wrap items-center gap-2" data-testid="lien-equipe" data-equipe={e.id}>
-              <span className="min-w-0 flex-1 truncate text-sm text-white">{e.nom}</span>
-              <select value={liens[e.id] || ""} onChange={ev => lier(e.id, ev.target.value)} className={cn(inp, "w-full sm:w-64")} data-testid="lien-select">
-                <option value="">— pas de dossier (nom à taper)</option>
-                {dossiers.map(d => <option key={d.id} value={d.id}>{d.nom} · {d.joueurs} joueurs{d.statut !== "confirme" ? " (pas encore validé)" : ""}</option>)}
-              </select>
-            </div>
-          ))}
-        </div>
-      )}
-    </section>
-  );
-}
-
 // ---------------------------------------------------------------- Historique
 
 type Entree = { id: number; at: string; par: string | null; action: string; detail: Record<string, unknown> | null };
@@ -682,8 +562,8 @@ function Historique({ etat }: { etat: LiveEtat }) {
     const mt = etat.matchs.find(m => m.id === d.match);
     const nomCote = mt && d.cote ? c.libelle(mt, d.cote as "dom" | "ext") : "";
     switch (l.action) {
-      case "but": return `But de ${d.joueur}${d.csc ? " (csc)" : ""} pour ${nomCote} — match ${d.match}`;
-      case "but_supprime": return `But de ${d.joueur} supprimé — match ${d.match}`;
+      case "but": return sansNom(String(d.joueur ?? "")) ? `But pour ${nomCote} — match ${d.match}` : `But de ${d.joueur}${d.csc ? " (csc)" : ""} pour ${nomCote} — match ${d.match}`;
+      case "but_supprime": return sansNom(String(d.joueur ?? "")) ? `But annulé — match ${d.match}` : `But de ${d.joueur} supprimé — match ${d.match}`;
       case "match": return `Match ${d.match} : ${d.statut ? STATUTS[d.statut as Statut] : ""}${d.tab_dom !== undefined ? ` tirs au but ${d.tab_dom ?? "–"}-${d.tab_ext ?? "–"}` : ""}`;
       case "code": return "Code des bénévoles changé";
       case "lien": return `Équipe ${etat.equipes.find(e => e.id === d.equipe)?.nom ?? d.equipe} ${d.inscription ? "liée à son dossier d'inscription" : "déliée de son dossier"}`;
