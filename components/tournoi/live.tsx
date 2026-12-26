@@ -64,7 +64,7 @@ export function CarteMatch({ m, c, logos, buts = true, onClick, testId }: {
         <div className="shrink-0 text-center">
           {joue
             ? <span className={cn("rounded-lg px-2.5 py-1 font-heading text-xl font-black tabular-nums", enJeu(m) ? "bg-red-500/15 text-white" : "bg-white/10 text-white")} data-testid="score">{s.dom} - {s.ext}</span>
-            : <span className="rounded-lg bg-white/5 px-2.5 py-1 text-sm font-bold text-white/70">{heureLisible(m.heure) || "–"}</span>}
+            : <span className="rounded-lg bg-white/5 px-2.5 py-1 text-sm font-bold text-white/70">{heureLisible(m.heure) || "VS"}</span>}
           {tab && <p className="mt-1 text-[10px] text-white/50">t.a.b. {m.tab_dom}-{m.tab_ext}</p>}
         </div>
         {cote("ext")}
@@ -191,7 +191,8 @@ function Contenu({ onglet, etat, c, logos }: { onglet: Onglet; etat: LiveEtat; c
     const liste = tries.filter(m => filtre === "tous" || (filtre === "finale" ? m.phase !== "poule" : m.phase === "poule" && m.poule === filtre));
     const groupes: { heure: string; matchs: LiveMatch[] }[] = [];
     for (const m of liste) {
-      const h = heureLisible(m.heure) || "Horaire à venir";
+      // Pas d'horaire (l'organisation peut ne pas en donner) : regroupé par phase, dans l'ordre du planning
+      const h = heureLisible(m.heure) || (m.phase === "poule" ? "Matchs de poule" : PHASES[m.phase]);
       if (groupes.at(-1)?.heure === h) groupes.at(-1)!.matchs.push(m); else groupes.push({ heure: h, matchs: [m] });
     }
     return (
@@ -203,8 +204,8 @@ function Contenu({ onglet, etat, c, logos }: { onglet: Onglet; etat: LiveEtat; c
             </button>
           ))}
         </div>
-        {groupes.map(g => (
-          <div key={g.heure}>
+        {groupes.map((g, i) => (
+          <div key={g.heure + i}>
             <Titre>{g.heure}</Titre>
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">{g.matchs.map(m => <CarteMatch key={m.id} m={m} c={c} logos={logos} />)}</div>
           </div>
