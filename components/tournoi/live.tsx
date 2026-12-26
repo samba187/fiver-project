@@ -48,7 +48,7 @@ export function CarteMatch({ m, c, logos, buts = true, onClick, testId }: {
   const cote = (k: "dom" | "ext") => (
     <div className={cn("flex min-w-0 flex-1 items-center gap-2", k === "ext" && "flex-row-reverse text-right")}>
       <LogoEquipe equipe={c.equipe(m, k)} logos={logos} />
-      <span className={cn("min-w-0 truncate text-sm", v === k ? "font-bold text-white" : v ? "text-white/55" : "font-semibold text-white/90", !c.equipe(m, k) && "italic text-white/45")}>{c.libelle(m, k)}</span>
+      <span className={cn("line-clamp-2 min-w-0 break-words text-[13px] leading-tight sm:text-sm", v === k ? "font-bold text-white" : v ? "text-white/55" : "font-semibold text-white/90", !c.equipe(m, k) && "italic text-white/45")}>{c.libelle(m, k)}</span>
     </div>
   );
   const Tag = onClick ? "button" : "div";

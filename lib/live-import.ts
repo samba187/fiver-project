@@ -94,7 +94,13 @@ export function lireImport(json: unknown): Import {
     if (id) parCle.set(norm(id), nid);
   };
 
-  for (const e of tableau(racine, N_EQUIPES) || []) ajouterEquipe(e, null);
+  // Équipes : liste, ou objet { "id-equipe": { nom, poule, logo } } (format du module « Scores en direct »)
+  const brutesEquipes = champ(racine, N_EQUIPES);
+  if (estObj(brutesEquipes) && Object.values(brutesEquipes).every(v => estObj(v) && champ(v, N_NOM) !== undefined)) {
+    for (const [k, v] of Object.entries(brutesEquipes)) ajouterEquipe({ id: k, ...(v as Obj) }, null);
+  } else {
+    for (const e of tableau(racine, N_EQUIPES) || []) ajouterEquipe(e, null);
+  }
 
   // Poules : { A: [équipes] } ou [{ nom: "A", equipes: [...] }]
   const poulesBrutes = champ(racine, N_POULES);
