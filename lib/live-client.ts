@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { fonctionAbsente } from "@/lib/acces-staff";
-import type { LiveEtat } from "@/lib/live";
+import { erreurLive, type LiveEtat } from "@/lib/live";
 
 /** Charge l'état du direct et le tient à jour (toutes les `intervalle` ms, seulement si quelque chose a changé). */
 export function useLive(intervalle = 5000) {
@@ -45,4 +45,30 @@ export function useLive(intervalle = 5000) {
   }, [charger, intervalle]);
 
   return { etat, logos, erreur, recharger: () => charger(true) };
+}
+
+/** Saisie sans compte : le code des bénévoles + le prénom de la personne (pour l'historique). null = compte staff connecté. */
+export type AccesSaisie = { code: string; nom: string } | null;
+
+const MESSAGES: Record<string, string> = {
+  CODE: "Code incorrect, ou changé par l'admin : entrez le nouveau code.",
+  BLOQUE: "Trop de codes faux : saisie par code bloquée 10 minutes (l'admin peut changer le code pour débloquer).",
+};
+
+/** Appel d'une fonction de saisie. `deconnecte` : le code n'est plus bon, il faut le redemander. */
+export async function saisir(fn: string, args: Record<string, unknown>, acces: AccesSaisie, avecNom = true):
+  Promise<{ data?: Record<string, unknown>; erreur?: string; deconnecte?: boolean }> {
+  try {
+    const { data, error } = await supabase.rpc(fn, acces ? { ...args, p_code: acces.code, ...(avecNom ? { p_nom: acces.nom } : {}) } : args);
+    if (error) return { erreur: fonctionAbsente(error) ? "La mise à jour SQL des scores en direct manque dans Supabase." : erreurLive(error.message) };
+    const d = data as Record<string, unknown> | null;
+    if (d && typeof d === "object" && typeof d.erreur === "string") {
+      const code = d.erreur;
+      if (!acces && code === "CODE") return { erreur: "Votre compte n'a pas le droit de saisir les scores." };
+      return { erreur: MESSAGES[code] || code, deconnecte: code === "CODE" };
+    }
+    return { data: d || {} };
+  } catch {
+    return { erreur: "Pas de connexion : vérifiez le réseau et réessayez." };
+  }
 }

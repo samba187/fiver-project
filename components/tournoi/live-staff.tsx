@@ -1,12 +1,12 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
 import {
   Loader2, Plus, Trash2, X, ExternalLink, Upload, Save, Wand2, AlertTriangle, History, Goal, Settings, RefreshCw, Check,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { supabase } from "@/lib/supabase";
-import { useLive } from "@/lib/live-client";
+import { useLive, saisir, type AccesSaisie } from "@/lib/live-client";
 import {
   calculer, enJeu, erreurLive, lireSource, libelleSource, matchsDePoule, parHoraire, phaseFinaleParDefaut,
   PHASES, STATUTS, type Calcul, type LiveEtat, type LiveMatch, type Phase, type Statut,
@@ -16,7 +16,14 @@ import { CarteMatch, LogoEquipe, TableClassement, infosMatch, REGLE_EGALITE } fr
 
 type Vue = "saisie" | "classements" | "config" | "historique";
 
-export function LiveStaff({ admin }: { admin: boolean }) {
+// Code des bénévoles (page /tournoi-u13/saisie) ou null pour un compte staff connecté
+const Acces = createContext<{ acces: AccesSaisie; onDeconnecte?: (message: string) => void }>({ acces: null });
+
+export function LiveStaff({ admin, acces = null, onDeconnecte }: { admin: boolean; acces?: AccesSaisie; onDeconnecte?: (message: string) => void }) {
+  return <Acces.Provider value={{ acces, onDeconnecte }}><EspaceLive admin={admin} /></Acces.Provider>;
+}
+
+function EspaceLive({ admin }: { admin: boolean }) {
   const live = useLive(3000);
   const [vue, setVue] = useState<Vue>("saisie");
   const c = useMemo(() => (live.etat ? calculer(live.etat) : null), [live.etat]);
@@ -138,11 +145,15 @@ function FeuilleMatch({ m, etat, c, logos, recharger, onFermer }: {
     return [...noms].sort();
   }, [ajout, etat, c, m]);
 
+  const { acces, onDeconnecte } = useContext(Acces);
   async function rpc(fn: string, args: Record<string, unknown>) {
     setEnvoi(true); setErreur("");
-    const { error } = await supabase.rpc(fn, args);
+    const r = await saisir(fn, args, acces);
     setEnvoi(false);
-    if (error) { setErreur(erreurLive(error.message)); return false; }
+    if (r.erreur) {
+      if (r.deconnecte && onDeconnecte) { onDeconnecte(r.erreur); return false; }
+      setErreur(r.erreur); return false;
+    }
     await recharger();
     return true;
   }
@@ -432,6 +443,7 @@ function Config({ etat, logos, recharger }: { etat: LiveEtat; logos: Record<stri
 
   return (
     <div className="space-y-4" data-testid="live-config">
+      <CodeBenevoles />
       <section className="rounded-xl border border-white/10 bg-white/[0.03] p-3">
         <p className="mb-1 font-semibold text-white">Importer le fichier du tournoi</p>
         <p className="mb-2 text-xs text-white/50">Sélectionnez <b>tournoi-initial.json</b> et, en même temps, les images du dossier <b>logos</b> (sélection multiple). Rien n&apos;est enregistré avant votre confirmation.</p>
@@ -530,6 +542,48 @@ function Config({ etat, logos, recharger }: { etat: LiveEtat; logos: Record<stri
   );
 }
 
+// ---------------------------------------------------------------- Code des bénévoles (admin)
+
+function CodeBenevoles() {
+  const [code, setCode] = useState<string | null>(null);
+  const [nouveau, setNouveau] = useState("");
+  const [message, setMessage] = useState<{ ok: boolean; texte: string } | null>(null);
+  const [envoi, setEnvoi] = useState(false);
+  const lien = typeof window !== "undefined" ? `${window.location.origin}/tournoi-u13/saisie` : "/tournoi-u13/saisie";
+  useEffect(() => { supabase.rpc("live_code").then(({ data, error }) => { if (!error) setCode(data as string); }); }, []);
+  async function changer(v: string) {
+    const c = v.trim().toUpperCase();
+    if (!/^[A-Z0-9]{6,20}$/.test(c)) { setMessage({ ok: false, texte: "6 à 20 chiffres ou lettres, sans espace." }); return; }
+    if (!window.confirm(`Nouveau code : ${c}\nLes bénévoles déjà connectés devront entrer ce nouveau code. Continuer ?`)) return;
+    setEnvoi(true);
+    const { data, error } = await supabase.rpc("live_code_definir", { p_code: c });
+    setEnvoi(false);
+    if (error) { setMessage({ ok: false, texte: erreurLive(error.message) }); return; }
+    setCode(data as string); setNouveau("");
+    setMessage({ ok: true, texte: "Code changé. Envoyez-le aux bénévoles." });
+  }
+  const aleatoire = () => String(Math.floor(Math.random() * 1e6)).padStart(6, "0");
+  const texteWa = `Saisie des scores du tournoi U13 :\n${lien}\nCode : ${code}`;
+  return (
+    <section className="rounded-xl border border-fiver-green/30 bg-fiver-green/5 p-3" data-testid="code-benevoles">
+      <p className="font-semibold text-white">Code des bénévoles (saisie des scores sans compte)</p>
+      <p className="mt-0.5 text-xs text-white/55">Les bénévoles ouvrent <b className="text-white/80">{lien.replace(/^https?:\/\//, "")}</b>, tapent ce code et leur prénom. Pas de compte à créer.</p>
+      <div className="mt-2 flex flex-wrap items-center gap-2">
+        <span className="rounded-lg bg-black/40 px-3 py-1.5 font-mono text-2xl font-black tracking-[0.25em] text-fiver-green" data-testid="code-actuel">{code ?? "…"}</span>
+        {code && <a href={`https://wa.me/?text=${encodeURIComponent(texteWa)}`} target="_blank" rel="noreferrer" className="rounded-lg bg-[#25D366]/20 px-3 py-2 text-xs font-semibold text-[#7ef0a6]">Envoyer par WhatsApp</a>}
+        {code && <button onClick={() => navigator.clipboard?.writeText(texteWa)} className="rounded-lg bg-white/10 px-3 py-2 text-xs font-semibold text-white">Copier lien + code</button>}
+      </div>
+      <div className="mt-2 flex flex-wrap items-center gap-2">
+        <input value={nouveau} onChange={e => setNouveau(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 20))} placeholder="Nouveau code" className={cn(inp, "w-36 font-mono")} data-testid="code-nouveau" />
+        <button onClick={() => changer(nouveau)} disabled={envoi || !nouveau} className="rounded-lg bg-white/10 px-3 py-2 text-xs font-semibold text-white disabled:opacity-40" data-testid="code-changer">Changer</button>
+        <button onClick={() => changer(aleatoire())} disabled={envoi} className="rounded-lg border border-white/15 px-3 py-2 text-xs text-white/70">Nouveau code au hasard</button>
+      </div>
+      <p className="mt-1 text-[11px] text-white/40">Changer le code déconnecte tous les bénévoles (utile si le code a circulé).</p>
+      {message && <p className={cn("mt-1 text-xs", message.ok ? "text-fiver-green" : "text-red-300")}>{message.texte}</p>}
+    </section>
+  );
+}
+
 // ---------------------------------------------------------------- Historique
 
 type Entree = { id: number; at: string; par: string | null; action: string; detail: Record<string, unknown> | null };
@@ -538,11 +592,13 @@ function Historique({ etat }: { etat: LiveEtat }) {
   const [lignes, setLignes] = useState<Entree[] | null>(null);
   const [erreur, setErreur] = useState("");
   const c = useMemo(() => calculer(etat), [etat]);
+  const { acces, onDeconnecte } = useContext(Acces);
   useEffect(() => {
-    supabase.rpc("live_historique", { p_limite: 300 }).then(({ data, error }) => {
-      if (error) setErreur(erreurLive(error.message)); else setLignes(data as Entree[]);
+    saisir("live_historique", { p_limite: 300 }, acces, false).then(r => {
+      if (r.deconnecte && onDeconnecte) onDeconnecte(r.erreur || "");
+      else if (r.erreur) setErreur(r.erreur); else setLignes((r.data?.lignes as Entree[]) || []);
     });
-  }, [etat.version]);
+  }, [etat.version, acces, onDeconnecte]);
   if (erreur) return <p className="text-sm text-red-300">{erreur}</p>;
   if (!lignes) return <div className="flex justify-center p-8"><Loader2 className="h-5 w-5 animate-spin text-white/40" /></div>;
   const texte = (l: Entree) => {
@@ -553,6 +609,7 @@ function Historique({ etat }: { etat: LiveEtat }) {
       case "but": return `But de ${d.joueur}${d.csc ? " (csc)" : ""} pour ${nomCote} — match ${d.match}`;
       case "but_supprime": return `But de ${d.joueur} supprimé — match ${d.match}`;
       case "match": return `Match ${d.match} : ${d.statut ? STATUTS[d.statut as Statut] : ""}${d.tab_dom !== undefined ? ` tirs au but ${d.tab_dom ?? "–"}-${d.tab_ext ?? "–"}` : ""}`;
+      case "code": return "Code des bénévoles changé";
       case "config": return `Configuration enregistrée (${d.equipes} équipes, ${d.matchs} matchs)${d.effacer_scores ? " — scores remis à zéro" : ""}`;
       default: return l.action;
     }
@@ -563,8 +620,8 @@ function Historique({ etat }: { etat: LiveEtat }) {
       {lignes.map(l => (
         <div key={l.id} className="flex gap-3 border-t border-white/5 px-3 py-2 text-sm first:border-t-0">
           <span className="w-12 shrink-0 text-xs text-white/40">{new Date(l.at).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit", timeZone: "UTC" })}</span>
-          <span className="min-w-0 flex-1 text-white/80">{texte(l)}</span>
-          <span className="hidden shrink-0 text-xs text-white/35 sm:block">{l.par?.split("@")[0]}</span>
+          <span className="min-w-0 flex-1 break-words text-white/80">{texte(l)}
+            {l.par && <span className="block text-[11px] text-white/40">par {l.par.split("@")[0]}</span>}</span>
         </div>
       ))}
     </div>
