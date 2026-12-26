@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Trophy, RefreshCw, Search, Loader2, X, Check, AlertTriangle, Phone, MessageCircle, Copy, FileText, Eye,
   CheckCircle2, XCircle, Wrench, Hourglass, RotateCcw, Trash2, Pencil, Send, Plus, IdCard, ScanLine, Settings, Crop,
-  Users, Wallet, ChevronDown, Bell, BellOff, Download, Lock,
+  Users, Wallet, ChevronDown, Bell, BellOff, Download, Lock, Radio,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { supabase } from "@/lib/supabase";
@@ -20,8 +20,9 @@ import { Licences } from "./licences";
 import { ControleEntree } from "./controle";
 import { ReglagesTournoi } from "./reglages";
 import { EditionMembre, AjoutJoueur } from "./edition-membre";
+import { LiveStaff } from "./live-staff";
 
-type Onglet = "dossiers" | "licences" | "entree" | "reglages";
+type Onglet = "dossiers" | "licences" | "entree" | "scores" | "reglages";
 type Filtre = "tous" | "a_traiter" | "paiement" | "a_corriger" | "confirme" | "attente" | "refuse";
 
 // Les droits viennent de la base (liste « Accès staff » de Paramètres), pas de l'email :
@@ -87,6 +88,7 @@ function EspaceTournoi({ admin }: { admin: boolean }) {
     { id: "dossiers", label: "Dossiers", icone: Users },
     { id: "licences", label: "Licences & badges", icone: IdCard },
     { id: "entree", label: "Contrôle à l'entrée", icone: ScanLine },
+    { id: "scores", label: "Scores en direct", icone: Radio },
     ...(admin ? [{ id: "reglages" as Onglet, label: "Réglages", icone: Settings }] : []),
   ];
 
@@ -138,6 +140,7 @@ function EspaceTournoi({ admin }: { admin: boolean }) {
           {onglet === "dossiers" && <ListeDossiers equipes={equipes} onOuvrir={setOuverte} chargement={chargement} />}
           {onglet === "licences" && <Licences equipes={equipes} reglages={reglages} admin={admin} onRecharger={charger} />}
           {onglet === "entree" && <ControleEntree equipes={equipes} admin={admin} onRecharger={charger} />}
+          {onglet === "scores" && <LiveStaff admin={admin} />}
           {onglet === "reglages" && admin && reglages && <ReglagesTournoi reglages={reglages} equipes={equipes} onRecharger={charger} />}
         </>
       )}

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Image from "next/image";
+import Link from "next/link";
 import {
   Trophy, Calendar, MapPin, Users, Wallet, Clock, Phone, ChevronLeft, ChevronRight, Check, Loader2, Send,
   Copy, MessageCircle, Search, Pencil, Trash2, UserPlus, AlertCircle, Smartphone, FolderOpen,
@@ -236,6 +237,12 @@ function Accueil({ infos, langue, aBrouillon, dossiers, onInscrire, onSuivi }: {
         )
       ) : (
         <p className="rounded-xl border border-amber-400/30 bg-amber-400/10 px-4 py-3 text-center text-sm font-semibold text-amber-200">{t.fermees}</p>
+      )}
+
+      {!infos.ouvert && (
+        <Link href="/tournoi-u13/live" data-testid="lien-live" className="flex w-full items-center justify-center gap-2 rounded-xl border border-red-400/40 bg-red-500/15 py-4 text-base font-bold uppercase tracking-wide text-white">
+          <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-red-400" /> {langue === "ar" ? "النتائج مباشرة" : "Scores en direct"}
+        </Link>
       )}
 
       <button onClick={() => onSuivi(null)} data-testid="suivre" className="flex w-full items-center justify-center gap-2 rounded-xl border border-white/15 bg-white/5 py-3.5 text-sm font-bold uppercase tracking-wide text-white">

@@ -124,7 +124,7 @@ export default function GestionLayout({ children }: { children: React.ReactNode 
       </aside>
 
       {/* Mobile Header */}
-      <div className="flex flex-1 flex-col">
+      <div className="flex flex-1 flex-col min-w-0">
         <header className="flex h-14 items-center justify-between border-b border-white/5 bg-fiver-black px-4 lg:hidden">
           <Image src="/logo.png" alt="FIVEUR ARENA" width={80} height={28} className="h-6 w-auto" />
           <button onClick={() => setSidebarOpen(!sidebarOpen)} className="text-white/70" aria-label="Menu">
